@@ -93,6 +93,14 @@
               "default": 2,
               "minimum": 1,
               "maximum": 3
+            },
+            "brightnessGamma": {
+              "title": "Brightness curve (gamma)",
+              "type": "number",
+              "default": 2.2,
+              "minimum": 1,
+              "maximum": 3,
+              "description": "How the Home slider maps to the controller's 127 levels: level = 127 x (percent/100)^gamma. 2.2 looks even to the eye; 1 is a straight line. Raise it if the top of the slider changes too little, lower it if the bottom is too dark."
             }
           }
         }

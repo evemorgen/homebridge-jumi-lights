@@ -44,18 +44,24 @@ function modeFrame(mode, speed) {
   return Buffer.from([...HEAD_CFG, 0x04, 0xf0, clamp(mode, 1, MODES), clamp(speed, 1, SPEEDS)]);
 }
 
-// HomeKit brightness (0-100 %) to controller level (0-127). Any non-zero
-// percentage maps to at least level 1 so "1 %" is never silently dark.
-function percentToLevel(percent) {
+// HomeKit brightness (0-100 %) to controller level (0-127) on a power curve:
+// level = 127 * (p / 100) ^ gamma. The controller's levels look linear in duty
+// cycle, which the eye sees as bunched up at the top; gamma ~2.2 spreads the
+// visible change evenly over the slider. gamma 1 is a straight line. Any non-zero
+// percentage maps to at least level 1 so "1 %" is never dark.
+const DEFAULT_GAMMA = 2.2;
+
+function percentToLevel(percent, gamma = DEFAULT_GAMMA) {
   const p = clamp(percent, 0, 100);
   if (p === 0) {
     return 0;
   }
-  return Math.max(1, Math.round((p * MAX_LEVEL) / 100));
+  return Math.max(1, Math.round(MAX_LEVEL * (p / 100) ** gamma));
 }
 
-function levelToPercent(level) {
-  return Math.round((clamp(level, 0, MAX_LEVEL) * 100) / MAX_LEVEL);
+function levelToPercent(level, gamma = DEFAULT_GAMMA) {
+  const l = clamp(level, 0, MAX_LEVEL);
+  return Math.round(100 * (l / MAX_LEVEL) ** (1 / gamma));
 }
 
 module.exports = {
@@ -66,6 +72,7 @@ module.exports = {
   SPEEDS,
   BRIGHTNESS_TABLE,
   modeFrame,
+  DEFAULT_GAMMA,
   powerFrame,
   brightnessFrame,
   percentToLevel,

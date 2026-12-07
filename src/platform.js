@@ -4,7 +4,7 @@ const fs = require('fs');
 const { BluezClient } = require('./bluez');
 const { Controller } = require('./controller');
 const {
-  percentToLevel, levelToPercent, MAX_LEVEL, MODES, SPEEDS,
+  percentToLevel, levelToPercent, MAX_LEVEL, MODES, SPEEDS, DEFAULT_GAMMA,
 } = require('./protocol');
 
 const PLUGIN_NAME = 'homebridge-jumi-lights';
@@ -108,6 +108,13 @@ class JumiPlatform {
     // The controller's state reports are not decoded yet, so HomeKit shows the
     // last state we set, persisted across restarts.
     const state = accessory.context.state || { on: false, level: MAX_LEVEL, mode: null };
+    const gamma = Math.max(1, Math.min(3, Number(dev.brightnessGamma) || DEFAULT_GAMMA));
+    // HomeKit shows the percentage it set; the level is derived from it, so the
+    // slider never jumps when several percentages map to the same level.
+    if (typeof state.percent !== 'number') {
+      state.percent = levelToPercent(state.level, gamma);
+    }
+    state.level = percentToLevel(state.percent, gamma);
     accessory.context.state = state;
 
     accessory.getService(Service.AccessoryInformation)
@@ -147,20 +154,22 @@ class JumiPlatform {
       });
 
     bulb.getCharacteristic(Brightness)
-      .onGet(() => levelToPercent(state.level))
+      .onGet(() => state.percent)
       .onSet((value) => {
-        const level = percentToLevel(Number(value));
+        const percent = Number(value);
+        const level = percentToLevel(percent, gamma);
         if (level === 0) {
           // HomeKit sends 0 % when the slider hits the bottom: treat as off.
           bulb.setCharacteristic(On, false);
           return;
         }
-        const before = state.level;
+        const before = { level: state.level, percent: state.percent };
         state.level = level;
+        state.percent = percent;
         persist();
         send({ level }, () => {
-          state.level = before;
-          bulb.updateCharacteristic(Brightness, levelToPercent(before));
+          Object.assign(state, before);
+          bulb.updateCharacteristic(Brightness, before.percent);
           persist();
         });
       });

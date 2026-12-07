@@ -33,14 +33,17 @@ test('table has one entry per level and repeats every 51 entries', () => {
   }
 });
 
-test('percent maps to level with a floor of 1 for any non-zero value', () => {
+test('percent maps to level on a gamma curve with a floor of 1', () => {
   assert.strictEqual(p.percentToLevel(0), 0);
   assert.strictEqual(p.percentToLevel(1), 1);
-  assert.strictEqual(p.percentToLevel(50), 64);
+  assert.strictEqual(p.percentToLevel(50), 28); // 127 * 0.5^2.2 = 27.6
   assert.strictEqual(p.percentToLevel(100), 127);
   assert.strictEqual(p.levelToPercent(127), 100);
-  for (let pct = 1; pct <= 100; pct += 1) {
-    assert.strictEqual(p.levelToPercent(p.percentToLevel(pct)), pct);
+  // gamma 1 is the old straight line
+  assert.strictEqual(p.percentToLevel(50, 1), 64);
+  // monotonic: a higher percentage is never dimmer
+  for (let pct = 1; pct < 100; pct += 1) {
+    assert.ok(p.percentToLevel(pct + 1) >= p.percentToLevel(pct));
   }
 });
 

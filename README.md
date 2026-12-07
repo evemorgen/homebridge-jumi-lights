@@ -13,7 +13,7 @@ the Home app as a dimmable light bulb you can use in scenes, automations and Sir
 | Feature | HomeKit | Status |
 |---|---|---|
 | On / off | `On` | sent and accepted without acknowledgement; confirm on your set |
-| Brightness (127 steps) | `Brightness` 1-100 % mapped to level 1-127 | works on hardware (no acknowledgement from the controller) |
+| Brightness (127 steps) | `Brightness` 1-100 % mapped to level 1-127 on a perceptual curve (`brightnessGamma`) | works on hardware (no acknowledgement from the controller) |
 | Effects (8 modes, 3 speeds) | optional switches, one per named mode | works on hardware (controller acknowledges) |
 | Built-in timer and clock | not exposed | protocol partly known |
 | State read-back | not yet: HomeKit shows the last state set from HomeKit | notifications are logged to learn the format |
@@ -87,6 +87,7 @@ Through the Homebridge UI, or in `config.json`:
 | `devices[].idleDisconnectSeconds` | `30` | Drop the BLE link when idle so the phone app can connect; `0` keeps it open and reconnects in the background (recommended when the phone app is not used, and on weak links) |
 | `devices[].logNotifications` | `true` | Log anything the controller sends back (see below) |
 | `devices[].modes` | none | Names for modes 1-8, in order. Each named mode becomes a switch; leave a mode out by stopping the list early |
+| `devices[].brightnessGamma` | `2.2` | Slider curve: level = 127 x (percent/100)^gamma. 1 is linear; raise it if the top of the slider changes too little, lower it if low settings are too dark |
 | `devices[].speed` | `2` | Effect speed 1-3, sent with every mode change |
 | `adapter` | first adapter | BlueZ adapter, e.g. `hci1` |
 | `dbusAddress` | `/run/host-dbus/...` if mounted, else system bus | D-Bus address of BlueZ |

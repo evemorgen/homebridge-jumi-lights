@@ -85,7 +85,8 @@ test('on and brightness reach the lights', async () => {
   await bulb.getCharacteristic(Characteristic.On).handleSetRequest(true);
   await bulb.getCharacteristic(Characteristic.Brightness).handleSetRequest(50);
   await wait(450);
-  assert.deepStrictEqual(ble.writes, ['e2110201000101', 'e21102012101ff40']);
+  assert.deepStrictEqual(ble.writes, ['e2110201000101', 'e211020121010c1c']);
+  assert.strictEqual(bulb.getCharacteristic(Characteristic.Brightness).value, 50);
   await platform.shutdown();
 });
 
