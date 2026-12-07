@@ -33,6 +33,7 @@ class Controller {
     this.waiters = [];
     this.keepConnected = idleMs === 0;
     this.reconnectTimer = null;
+    this.reconnectBackoffMs = 30000;
     this.stopped = false;
   }
 
@@ -49,9 +50,13 @@ class Controller {
       return;
     }
     this.reconnectTimer = setTimeout(() => {
-      this.enqueue(() => this.ensureConnected()).catch((err) => {
-        this.log.warn(`background connect failed (${err.message}), retrying in 30 s`);
-        this.scheduleReconnect(30000);
+      this.enqueue(() => this.ensureConnected()).then(() => {
+        this.reconnectBackoffMs = 30000;
+      }, (err) => {
+        const wait = this.reconnectBackoffMs;
+        this.reconnectBackoffMs = Math.min(wait * 2, 300000);
+        this.log.warn(`background connect failed (${err.message}), retrying in ${wait / 1000} s`);
+        this.scheduleReconnect(wait);
       });
     }, delayMs);
     this.reconnectTimer.unref();

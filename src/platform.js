@@ -43,9 +43,19 @@ class JumiPlatform {
       this.ble = this.createBle({ busAddress, adapter: this.config.adapter, log: this.log });
       this.log.info(`using BlueZ on ${busAddress || 'the system bus'}`);
     }
+    const prefixes = devices.filter((d) => !d.address).map((d) => d.namePrefix || 'Lamp');
+    if (prefixes.length > 1) {
+      for (const a of prefixes) {
+        if (prefixes.some((b) => b !== a && b.startsWith(a)) || prefixes.filter((b) => b === a).length > 1) {
+          this.log.warn(`name prefix "${a}" matches more than one configured set: use each set's full name (e.g. LampDB7240AA) or its address`);
+        }
+      }
+    }
     const keep = new Set();
     devices.forEach((dev, i) => {
-      const id = dev.address || dev.namePrefix || `device-${i}`;
+      // HomeKit identity. `id` pins it so changing how the lights are matched
+      // (prefix -> full name or address) does not create a new accessory.
+      const id = dev.id || dev.address || dev.namePrefix || `device-${i}`;
       const uuid = this.api.hap.uuid.generate(`${PLATFORM_NAME}:${id}`);
       keep.add(uuid);
       let accessory = this.cached.get(uuid);
@@ -193,7 +203,11 @@ class JumiPlatform {
       const sw = existing || accessory.addService(Service.Switch, name, subtype);
       sw.setCharacteristic(Characteristic.Name, name);
       if (!existing) {
-        // Set once: a rename in the Home app must survive restarts.
+        // Set once: a rename in the Home app must survive restarts. Switch does
+        // not list ConfiguredName as optional, so declare it before setting it.
+        if (!sw.testCharacteristic(Characteristic.ConfiguredName)) {
+          sw.addOptionalCharacteristic(Characteristic.ConfiguredName);
+        }
         sw.setCharacteristic(Characteristic.ConfiguredName, name);
       }
       switches.push([mode, sw]);

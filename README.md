@@ -80,6 +80,7 @@ Through the Homebridge UI, or in `config.json`:
 | Option | Default | Meaning |
 |---|---|---|
 | `devices[].name` | `Christmas Lights` | Name in the Home app |
+| `devices[].id` | | Optional fixed accessory identity, see [Several sets](#several-sets) |
 | `devices[].address` | | Bluetooth MAC to pin one controller. Without it the first device whose name starts with `namePrefix` is used |
 | `devices[].namePrefix` | `Lamp` | Controllers advertise as `Lamp` plus 8 hex digits, e.g. `LampDB7240AA` |
 | `devices[].writeCharacteristic` | `ff02` | GATT characteristic for commands |
@@ -109,7 +110,23 @@ Running the plugin as a **child bridge** is recommended (Homebridge UI: plugin
 settings, "Bridge Settings"): BLE work then stays in its own process, and restarting the
 plugin does not restart your other accessories.
 
-With several sets of lights, add one entry per set with its `address`.
+### Several sets
+
+Add one entry per set and match each by its full Bluetooth name (shown by
+`bluetoothctl scan le`, e.g. `LampDB7240AA`) or by `address`. Each set gets its own light
+tile and, with `modes`, its own effects tile. All sets share the host's adapter; BlueZ
+keeps one connection per set.
+
+```json
+"devices": [
+  { "name": "Tree", "namePrefix": "LampDB7240AA", "modes": ["Steady", "Twinkle"] },
+  { "name": "Balcony", "namePrefix": "Lamp2C25B21C" }
+]
+```
+
+If you started with one set matched by the plain `Lamp` prefix and add a second later,
+set `"id": "Lamp"` on the first entry when you change its `namePrefix`, so Home keeps the
+existing accessory.
 
 Find the address with `bluetoothctl scan le` and look for `Lamp…`.
 

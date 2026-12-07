@@ -50,7 +50,7 @@ function fakeBle({ notFound = false, delayMs = 0 } = {}) {
   return ble;
 }
 
-function boot(device, ble) {
+function boot(device, ble, more = []) {
   const handlers = {};
   const registered = [];
   const api = {
@@ -61,7 +61,7 @@ function boot(device, ble) {
     unregisterPlatformAccessories() {},
     updatePlatformAccessories() {},
   };
-  const platform = new JumiPlatform(quiet, { platform: 'JumiLights', devices: [device] }, api);
+  const platform = new JumiPlatform(quiet, { platform: 'JumiLights', devices: [device, ...more] }, api);
   platform.createBle = () => ble;
   handlers.didFinishLaunching();
   const accessory = registered[0];
@@ -135,4 +135,17 @@ test('named modes become switches on a separate accessory that act as a group', 
 test('no modes configured means no effects accessory', () => {
   const { registered } = boot({ name: 'Tree' }, fakeBle());
   assert.strictEqual(registered.length, 1);
+});
+
+test('two sets get separate accessories, and id keeps the first one stable', () => {
+  const single = boot({ name: 'Tree', namePrefix: 'Lamp' }, fakeBle());
+  const two = boot(
+    { name: 'Tree', id: 'Lamp', namePrefix: 'LampDB7240AA' },
+    fakeBle(),
+    [{ name: 'Balcony', namePrefix: 'Lamp2C25B21C', modes: ['A'] }],
+  );
+  assert.strictEqual(two.registered.length, 3);
+  assert.strictEqual(two.registered[0].UUID, single.accessory.UUID);
+  assert.notStrictEqual(two.registered[1].UUID, two.registered[0].UUID);
+  assert.deepStrictEqual(two.registered.map((a) => a.displayName), ['Tree', 'Balcony', 'Balcony Effects']);
 });

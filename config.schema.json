@@ -29,6 +29,11 @@
               "default": "Christmas Lights",
               "required": true
             },
+            "id": {
+              "title": "Accessory ID",
+              "type": "string",
+              "description": "Optional. Keeps the HomeKit accessory the same if you later change how the set is matched. Leave empty for new setups."
+            },
             "address": {
               "title": "Bluetooth address",
               "type": "string",
@@ -38,7 +43,8 @@
             "namePrefix": {
               "title": "Name prefix",
               "type": "string",
-              "default": "Lamp"
+              "default": "Lamp",
+              "description": "Matches the first set whose Bluetooth name starts with this. With several sets, use each set's full name, e.g. LampDB7240AA."
             },
             "writeCharacteristic": {
               "title": "Write characteristic",
