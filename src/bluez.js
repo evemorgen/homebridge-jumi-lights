@@ -1,0 +1,190 @@
+'use strict';
+
+// Minimal BlueZ (D-Bus) GATT client: find a device, connect, write, subscribe.
+// Talks to the host's bluetoothd, so it needs no native modules and no raw HCI
+// access, and it coexists with everything else using Bluetooth on the host.
+
+const dbus = require('dbus-next');
+
+const { Variant } = dbus;
+const BLUEZ = 'org.bluez';
+const IFACE = {
+  adapter: 'org.bluez.Adapter1',
+  device: 'org.bluez.Device1',
+  char: 'org.bluez.GattCharacteristic1',
+  props: 'org.freedesktop.DBus.Properties',
+  om: 'org.freedesktop.DBus.ObjectManager',
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function unwrap(props) {
+  const out = {};
+  for (const [key, value] of Object.entries(props || {})) {
+    out[key] = value instanceof Variant ? value.value : value;
+  }
+  return out;
+}
+
+function openBus(address) {
+  // dbus-next's systemBus() only reads DBUS_SYSTEM_BUS_ADDRESS; an explicit
+  // address lets the plugin reach the host bus from inside a container without
+  // touching the container's own bus (used by avahi).
+  return address ? dbus.sessionBus({ busAddress: address }) : dbus.systemBus();
+}
+
+class BluezClient {
+  constructor({ busAddress, adapter, log }) {
+    this.bus = openBus(busAddress);
+    this.adapterName = adapter || null;
+    this.log = log;
+  }
+
+  async managedObjects() {
+    const root = await this.bus.getProxyObject(BLUEZ, '/');
+    const objects = await root.getInterface(IFACE.om).GetManagedObjects();
+    const out = {};
+    for (const [path, ifaces] of Object.entries(objects)) {
+      out[path] = {};
+      for (const [name, props] of Object.entries(ifaces)) {
+        out[path][name] = unwrap(props);
+      }
+    }
+    return out;
+  }
+
+  async adapterPath() {
+    const objects = await this.managedObjects();
+    const paths = Object.keys(objects).filter((p) => objects[p][IFACE.adapter]);
+    const path = this.adapterName
+      ? paths.find((p) => p.endsWith(`/${this.adapterName}`))
+      : paths[0];
+    if (!path) {
+      throw new Error(`no Bluetooth adapter${this.adapterName ? ` named ${this.adapterName}` : ''} found in BlueZ`);
+    }
+    return path;
+  }
+
+  static matches(device, { address, namePrefix }) {
+    if (address) {
+      return (device.Address || '').toUpperCase() === address.toUpperCase();
+    }
+    return (device.Name || device.Alias || '').startsWith(namePrefix);
+  }
+
+  async findDevicePath(match, adapterPath) {
+    const objects = await this.managedObjects();
+    return Object.keys(objects).find(
+      (p) => p.startsWith(`${adapterPath}/`) && objects[p][IFACE.device] && BluezClient.matches(objects[p][IFACE.device], match),
+    );
+  }
+
+  // Returns the D-Bus path of the device, running LE discovery if BlueZ has not seen it yet.
+  async discover(match, timeoutMs = 20000) {
+    const adapterPath = await this.adapterPath();
+    let path = await this.findDevicePath(match, adapterPath);
+    if (path) {
+      return path;
+    }
+    const adapter = (await this.bus.getProxyObject(BLUEZ, adapterPath)).getInterface(IFACE.adapter);
+    await adapter.SetDiscoveryFilter({ Transport: new Variant('s', 'le') });
+    let started = false;
+    try {
+      await adapter.StartDiscovery();
+      started = true;
+    } catch (err) {
+      // InProgress: someone else is already scanning, which is fine.
+      if (!String(err.type || err.message).includes('InProgress')) {
+        throw err;
+      }
+    }
+    try {
+      const deadline = Date.now() + timeoutMs;
+      while (!path && Date.now() < deadline) {
+        await sleep(1000);
+        path = await this.findDevicePath(match, adapterPath);
+      }
+    } finally {
+      if (started) {
+        await adapter.StopDiscovery().catch(() => {});
+      }
+    }
+    if (!path) {
+      const what = match.address || `a name starting with "${match.namePrefix}"`;
+      throw new Error(`no BLE device with ${what} seen within ${timeoutMs / 1000} s (out of range, unpowered, or connected to the phone app?)`);
+    }
+    return path;
+  }
+
+  async connect(devicePath, { onDisconnect, timeoutMs = 20000 } = {}) {
+    const obj = await this.bus.getProxyObject(BLUEZ, devicePath);
+    const device = obj.getInterface(IFACE.device);
+    const props = obj.getInterface(IFACE.props);
+    await device.Connect();
+    const deadline = Date.now() + timeoutMs;
+    while (!(await props.Get(IFACE.device, 'ServicesResolved')).value) {
+      if (Date.now() > deadline) {
+        await device.Disconnect().catch(() => {});
+        throw new Error('connected but GATT services did not resolve in time');
+      }
+      await sleep(200);
+    }
+    const onChange = (iface, changed) => {
+      if (iface === IFACE.device && changed.Connected && changed.Connected.value === false) {
+        props.removeListener('PropertiesChanged', onChange);
+        if (onDisconnect) {
+          onDisconnect();
+        }
+      }
+    };
+    props.on('PropertiesChanged', onChange);
+    return {
+      disconnect: async () => {
+        props.removeListener('PropertiesChanged', onChange);
+        await device.Disconnect().catch(() => {});
+      },
+    };
+  }
+
+  // Map of lower-case characteristic UUID -> D-Bus path under the given service.
+  async characteristics(devicePath, serviceUuid) {
+    const objects = await this.managedObjects();
+    const servicePath = Object.keys(objects).find(
+      (p) => p.startsWith(`${devicePath}/`) && objects[p]['org.bluez.GattService1']
+        && objects[p]['org.bluez.GattService1'].UUID.toLowerCase() === serviceUuid,
+    );
+    if (!servicePath) {
+      throw new Error(`device has no GATT service ${serviceUuid}`);
+    }
+    const out = {};
+    for (const [p, ifaces] of Object.entries(objects)) {
+      if (ifaces[IFACE.char] && ifaces[IFACE.char].Service === servicePath) {
+        out[ifaces[IFACE.char].UUID.toLowerCase()] = { path: p, flags: ifaces[IFACE.char].Flags || [] };
+      }
+    }
+    return out;
+  }
+
+  // Write without response, as the phone app does.
+  async write(charPath, data) {
+    const obj = await this.bus.getProxyObject(BLUEZ, charPath);
+    await obj.getInterface(IFACE.char).WriteValue(data, { type: new Variant('s', 'command') });
+  }
+
+  async subscribe(charPath, onValue) {
+    const obj = await this.bus.getProxyObject(BLUEZ, charPath);
+    const props = obj.getInterface(IFACE.props);
+    props.on('PropertiesChanged', (iface, changed) => {
+      if (iface === IFACE.char && changed.Value) {
+        onValue(Buffer.from(changed.Value.value));
+      }
+    });
+    await obj.getInterface(IFACE.char).StartNotify();
+  }
+
+  close() {
+    this.bus.disconnect();
+  }
+}
+
+module.exports = { BluezClient };

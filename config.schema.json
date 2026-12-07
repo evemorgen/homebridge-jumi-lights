@@ -1,0 +1,57 @@
+{
+  "pluginAlias": "JumiLights",
+  "pluginType": "platform",
+  "singular": true,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "adapter": {
+        "title": "Bluetooth adapter",
+        "type": "string",
+        "placeholder": "hci0",
+        "description": "BlueZ adapter to use. Empty: the first one."
+      },
+      "dbusAddress": {
+        "title": "D-Bus address",
+        "type": "string",
+        "placeholder": "unix:path=/run/host-dbus/system_bus_socket",
+        "description": "Host system bus. Empty: /run/host-dbus/system_bus_socket if mounted, else the default system bus."
+      },
+      "devices": {
+        "title": "Lights",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": { "title": "Name", "type": "string", "default": "Christmas Lights", "required": true },
+            "address": {
+              "title": "Bluetooth address",
+              "type": "string",
+              "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$",
+              "description": "Pin one controller by MAC. Empty: first device whose name starts with the prefix below."
+            },
+            "namePrefix": { "title": "Name prefix", "type": "string", "default": "Lamp" },
+            "writeCharacteristic": {
+              "title": "Write characteristic",
+              "type": "string",
+              "default": "ff02",
+              "oneOf": [{ "title": "FF02", "enum": ["ff02"] }, { "title": "FF01", "enum": ["ff01"] }]
+            },
+            "idleDisconnectSeconds": {
+              "title": "Disconnect after idle (s)",
+              "type": "integer",
+              "default": 30,
+              "minimum": 0,
+              "description": "Drop the BLE link after this long so the phone app can connect. 0 keeps it open."
+            },
+            "logNotifications": {
+              "title": "Log controller notifications",
+              "type": "boolean",
+              "default": true
+            }
+          }
+        }
+      }
+    }
+  }
+}

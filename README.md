@@ -1,0 +1,156 @@
+# homebridge-jumi-lights
+
+Control JUMI **"i illumination"** Bluetooth Christmas lights from Apple Home through
+[Homebridge](https://homebridge.io).
+
+These lights (for example the 300 LED warm white set sold at Leroy Merlin, JUMI code
+E-884946) ship with only a phone app: Bluetooth LE, no cloud, no HomeKit, no Matter.
+This plugin speaks the controller's BLE protocol directly, so the lights show up in
+the Home app as a dimmable light bulb you can use in scenes, automations and Siri.
+
+## What works
+
+| Feature | HomeKit | Status |
+|---|---|---|
+| On / off | `On` | tested on hardware |
+| Brightness (41 steps) | `Brightness` 0-100 % mapped to level 0-40 | tested on hardware |
+| Effects (8 modes, 3 speeds) | not exposed yet | protocol known, not tested |
+| Built-in timer and clock | not exposed | protocol partly known |
+| State read-back | not yet: HomeKit shows the last state set from HomeKit | notifications are logged to learn the format |
+
+## Requirements
+
+- Linux Homebridge host with **BlueZ** (`bluetoothd`) and a Bluetooth 4.0+ adapter
+  within BLE range of the lights' power supply (the controller sits in it). BLE range
+  through walls is short: a few metres is typical.
+- Node.js 20, 22 or 24. No native modules: the plugin talks to BlueZ over D-Bus.
+- The phone app must be closed. The controller accepts one connection at a time; the
+  plugin disconnects after 30 s idle so the app can still be used.
+
+macOS and Windows hosts are not supported (no BlueZ).
+
+## Install
+
+Once published to npm:
+
+```sh
+npm install -g homebridge-jumi-lights
+```
+
+or search for "JUMI" in the Homebridge UI. From a checkout:
+
+```sh
+npm pack
+npm install /path/to/homebridge-jumi-lights-0.1.0.tgz   # inside the Homebridge storage dir
+```
+
+### Homebridge in Docker
+
+The plugin needs the **host's** system D-Bus, where `bluetoothd` lives. The official
+`homebridge/homebridge` image runs its own D-Bus for avahi, so mount the host socket at
+a separate path (the plugin looks there first):
+
+```yaml
+services:
+  homebridge:
+    image: homebridge/homebridge:latest
+    network_mode: host
+    volumes:
+      - ./data:/homebridge
+      - /run/dbus/system_bus_socket:/run/host-dbus/system_bus_socket
+```
+
+No `privileged`, extra capabilities or `/dev` passthrough are needed. The container
+must run Homebridge as root (the image default), because the stock BlueZ D-Bus policy
+only lets root use `org.bluez`.
+
+## Configuration
+
+Through the Homebridge UI, or in `config.json`:
+
+```json
+{
+  "platform": "JumiLights",
+  "devices": [
+    { "name": "Christmas Tree" }
+  ]
+}
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `devices[].name` | `Christmas Lights` | Name in the Home app |
+| `devices[].address` | | Bluetooth MAC to pin one controller. Without it the first device whose name starts with `namePrefix` is used |
+| `devices[].namePrefix` | `Lamp` | Controllers advertise as `Lamp` plus 8 hex digits, e.g. `LampDB7240AA` |
+| `devices[].writeCharacteristic` | `ff02` | GATT characteristic for commands |
+| `devices[].idleDisconnectSeconds` | `30` | Drop the BLE link when idle so the phone app can connect; `0` keeps it open |
+| `devices[].logNotifications` | `true` | Log anything the controller sends back (see below) |
+| `adapter` | first adapter | BlueZ adapter, e.g. `hci1` |
+| `dbusAddress` | `/run/host-dbus/...` if mounted, else system bus | D-Bus address of BlueZ |
+
+With several sets of lights, add one entry per set with its `address`.
+
+Find the address with `bluetoothctl scan le` and look for `Lamp…`.
+
+## Protocol
+
+Service `0000ff00-0000-1000-8000-00805f9b34fb`; commands are written without response to
+characteristic `ff02`.
+
+| Function | Bytes |
+|---|---|
+| On | `E2 11 02 01 00 01 01` |
+| Off | `E2 11 02 01 00 01 00` |
+| Brightness | `E2 11 02 01 21 01 <T[level]> <level>`, level 0-40 |
+| Mode + speed | `E1 11 02 01 04 F0 <mode 1-8> <speed 1-3>` |
+| Set clock | `E1 11 02 01 1F F0 <h> <m> <s>` |
+
+`T` is a fixed 41-byte table, see [`src/protocol.js`](src/protocol.js). The protocol was
+recovered from the official Android app; [`HANDOFF.md`](HANDOFF.md) has the details and
+the open questions.
+
+> **Do not send guessed bytes to the controller.** Cheap BLE light controllers can be
+> bricked by malformed writes. Only frames from the table above are used by the plugin.
+
+## Help wanted: state notifications
+
+The controller sends notifications back, but their format is not known yet, so the
+plugin cannot show changes made from the phone app or the remote. With
+`logNotifications` on, the log shows lines like:
+
+```
+[Christmas Tree] notify ff01: e1...
+```
+
+If you own these lights, open an issue with a few such lines and what you did just
+before them (turned on, set brightness to N, changed mode), and the state can be decoded.
+
+## Tools
+
+`tools/jumi_probe.py` drives the lights from any machine with
+[bleak](https://github.com/hbldh/bleak) (macOS, Linux, Windows), useful to test before
+setting up Homebridge:
+
+```sh
+uv run --with bleak python3 -I tools/jumi_probe.py scan
+uv run --with bleak python3 -I tools/jumi_probe.py on <address>
+uv run --with bleak python3 -I tools/jumi_probe.py brightness <address> 20
+```
+
+`tools/scan_lists.py` and `tools/disasm.py` are the static-analysis helpers used to
+recover the protocol (need `capstone` and the app's `libapp.so`, which is not included).
+
+## Development
+
+```sh
+npm install
+npm test
+```
+
+## Disclaimer
+
+Not affiliated with or endorsed by JUMI. Use at your own risk.
+
+## License
+
+MIT

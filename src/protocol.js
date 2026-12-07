@@ -1,0 +1,58 @@
+'use strict';
+
+// JUMI "i illumination" BLE protocol, recovered from the Android app (see HANDOFF.md).
+// Only frames listed there are built here. Do not add guessed frames: cheap BLE
+// controllers can be bricked by bad writes.
+
+const SERVICE_UUID = '0000ff00-0000-1000-8000-00805f9b34fb';
+const CHAR_UUIDS = {
+  ff01: '0000ff01-0000-1000-8000-00805f9b34fb',
+  ff02: '0000ff02-0000-1000-8000-00805f9b34fb',
+};
+
+const HEAD_STATE = [0xe2, 0x11, 0x02, 0x01]; // power, brightness
+const MAX_LEVEL = 40;
+
+// Byte sent alongside the brightness level, index = level 0..40.
+const BRIGHTNESS_TABLE = Buffer.from(
+  '00468CD3FF1960A6ECFF3379C0FF064C93D9FF2066ACF3FF3980C6FF0C5399E0FF266CB3F9FF4086CC',
+  'hex',
+);
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function powerFrame(on) {
+  return Buffer.from([...HEAD_STATE, 0x00, 0x01, on ? 0x01 : 0x00]);
+}
+
+function brightnessFrame(level) {
+  const l = clamp(level, 0, MAX_LEVEL);
+  return Buffer.from([...HEAD_STATE, 0x21, 0x01, BRIGHTNESS_TABLE[l], l]);
+}
+
+// HomeKit brightness (0-100 %) to controller level (0-40). Any non-zero
+// percentage maps to at least level 1 so "1 %" is never silently dark.
+function percentToLevel(percent) {
+  const p = clamp(percent, 0, 100);
+  if (p === 0) {
+    return 0;
+  }
+  return Math.max(1, Math.round((p * MAX_LEVEL) / 100));
+}
+
+function levelToPercent(level) {
+  return Math.round((clamp(level, 0, MAX_LEVEL) * 100) / MAX_LEVEL);
+}
+
+module.exports = {
+  SERVICE_UUID,
+  CHAR_UUIDS,
+  MAX_LEVEL,
+  BRIGHTNESS_TABLE,
+  powerFrame,
+  brightnessFrame,
+  percentToLevel,
+  levelToPercent,
+};
