@@ -18,6 +18,27 @@ const IFACE = {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// BlueZ often refuses the first LE connect with "le-connection-abort-by-local"
+// (seen on a USB Realtek/Intel adapter: attempt 1 fails, attempt 2 works), so
+// transient connect errors are retried a few times.
+const TRANSIENT = /le-connection-abort-by-local|le-connection-abort-by-remote|Software caused connection abort|InProgress|br-connection-canceled|Operation already in progress|org\.bluez\.Error\.Failed/;
+
+async function retry(fn, { attempts = 4, delayMs = 750, isTransient = (err) => TRANSIENT.test(`${err.type || ''} ${err.message || ''}`), onRetry } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fn(attempt);
+    } catch (err) {
+      if (attempt >= attempts || !isTransient(err)) {
+        throw err;
+      }
+      if (onRetry) {
+        onRetry(err, attempt);
+      }
+      await sleep(delayMs * attempt);
+    }
+  }
+}
+
 function unwrap(props) {
   const out = {};
   for (const [key, value] of Object.entries(props || {})) {
@@ -123,7 +144,9 @@ class BluezClient {
     const obj = await this.bus.getProxyObject(BLUEZ, devicePath);
     const device = obj.getInterface(IFACE.device);
     const props = obj.getInterface(IFACE.props);
-    await device.Connect();
+    await retry(() => device.Connect(), {
+      onRetry: (err, attempt) => this.log.debug(`connect attempt ${attempt} failed (${err.message}), retrying`),
+    });
     const deadline = Date.now() + timeoutMs;
     while (!(await props.Get(IFACE.device, 'ServicesResolved')).value) {
       if (Date.now() > deadline) {
@@ -190,4 +213,4 @@ class BluezClient {
   }
 }
 
-module.exports = { BluezClient };
+module.exports = { BluezClient, retry };
