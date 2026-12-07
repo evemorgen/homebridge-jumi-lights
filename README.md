@@ -12,9 +12,9 @@ the Home app as a dimmable light bulb you can use in scenes, automations and Sir
 
 | Feature | HomeKit | Status |
 |---|---|---|
-| On / off | `On` | tested on hardware |
-| Brightness (41 steps) | `Brightness` 0-100 % mapped to level 0-40 | tested on hardware |
-| Effects (8 modes, 3 speeds) | optional switches, one per named mode | protocol known, being tested |
+| On / off | `On` | **does not work yet**: the controller ignores the frame |
+| Brightness | `Brightness` | **does not work yet**: the controller ignores the frame |
+| Effects (8 modes, 3 speeds) | optional switches, one per named mode | works on hardware (controller acknowledges) |
 | Built-in timer and clock | not exposed | protocol partly known |
 | State read-back | not yet: HomeKit shows the last state set from HomeKit | notifications are logged to learn the format |
 

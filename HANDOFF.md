@@ -59,6 +59,38 @@ Notes and open questions:
   should probably be debounced.
 - BLE allows one connection: the phone app and a bridge cannot both be connected.
 
+## Hardware findings (2026-12-07, controller `LampDB7240AA`, MAC B8:C6:AA:40:72:DB)
+
+GATT: `ff02` = write-without-response (the only writable characteristic), `ff01` = notify.
+
+| Frame | Lights react | Reply on ff01 |
+|---|---|---|
+| Mode `E1 11 02 01 04 F0 <m> <s>` | yes | `E3 11 02 01 04 F0 <m> <s>` (echo with E1 -> E3) |
+| On / off `E2 ...` | no | none |
+| Brightness `E2 ...` (levels 5, 40) | no | none |
+
+The same bytes were sent from macOS (bleak) and from Linux (BlueZ D-Bus): same result,
+so the transport is not the cause. The earlier "on/off/brightness works" report was
+confounded; only mode frames are confirmed.
+
+BlueZ on the Homebridge host refuses the first LE connect with
+`le-connection-abort-by-local`; the second attempt works (the plugin retries).
+
+## Static analysis, second pass (open: why E2 frames are ignored)
+
+- E1 and E2 frames go through the same path: built, converted to a growable list,
+  appended to the command queue (field `+0x2b` of the lights object; if the queue holds
+  5 or more entries the last one is dropped), a flag at `+0x4b` is set and listeners are
+  notified via `0x3c0cc8` (a logger/notifier, not a transform). The queue consumer that
+  writes to BLE was not found; it is the next thing to trace.
+- No code compares a frame's first byte against E1/E2/E3 in the app's own classes.
+- **The brightness table has 128 entries, not 41** (initialiser `0x3c010c`; scan_lists.py
+  stops at index 40). It repeats with period 51. The brightness value is a double
+  clamped to [0, K] (K from the object pool at `[x27 + 0xeeb0]`, not read yet), stored at
+  `+0x43`, truncated to int and used both as table index and as the last frame byte.
+- Analysed the arm64 split (`i+illumination_2.3.0_APKPure (1).xapk`, config.arm64_v8a);
+  the other XAPK in ~/Downloads is the armeabi-v7a build.
+
 ## How the protocol was recovered
 
 - App: i illumination 2.3.0, package `com.jumi.application` (delisted from Google
