@@ -30,3 +30,21 @@ test('other errors are not retried', async () => {
   await assert.rejects(retry(async () => { calls += 1; throw new Error('org.bluez.Error.NotSupported'); }, { delayMs: 1 }));
   assert.strictEqual(calls, 1);
 });
+
+test('a missing D-Bus socket is reported as an error, not an uncaught exception', async () => {
+  const { BluezClient } = require('../src/bluez');
+  const errors = [];
+  const uncaught = [];
+  const onUncaught = (e) => uncaught.push(e);
+  process.on('uncaughtException', onUncaught);
+  const log = { info() {}, warn() {}, debug() {}, error: (m) => errors.push(m) };
+  const c = new BluezClient({ busAddress: 'unix:path=/nonexistent/jumi-test-bus', log });
+  await assert.rejects(c.adapterPath(), /ENOENT|did not answer/);
+  // a second call reopens the bus and fails the same way
+  await assert.rejects(c.adapterPath(), /ENOENT|did not answer/);
+  await new Promise((r) => setTimeout(r, 100));
+  process.removeListener('uncaughtException', onUncaught);
+  c.close();
+  assert.deepStrictEqual(uncaught, []);
+  assert.ok(errors.some((m) => m.includes('D-Bus connection to BlueZ failed')));
+});

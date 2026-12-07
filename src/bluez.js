@@ -56,13 +56,55 @@ function openBus(address) {
 
 class BluezClient {
   constructor({ busAddress, adapter, log }) {
-    this.bus = openBus(busAddress);
+    this.busAddress = busAddress;
+    this.bus = null;
+    this.busFailed = null;
     this.adapterName = adapter || null;
     this.log = log;
   }
 
+  // The bus is opened lazily and rebuilt after a failure. A missing socket (no
+  // BlueZ, or the host bus not mounted into a container) or a dropped connection
+  // makes dbus-next emit 'error'; unhandled, that would crash Homebridge.
+  getBus() {
+    if (!this.bus) {
+      const bus = openBus(this.busAddress);
+      let reject;
+      const failed = new Promise((_, r) => { reject = r; });
+      failed.catch(() => {});
+      bus.on('error', (err) => {
+        this.log.error(`D-Bus connection to BlueZ failed: ${err.message}. Is bluetoothd running, and in Docker is the host bus mounted (see README)?`);
+        if (this.bus === bus) {
+          this.bus = null;
+        }
+        try {
+          bus.disconnect();
+        } catch (e) {
+          // already closed
+        }
+        reject(err);
+      });
+      this.bus = bus;
+      this.busFailed = failed;
+    }
+    return this.bus;
+  }
+
+  async proxy(path, timeoutMs = 15000) {
+    const bus = this.getBus();
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('BlueZ did not answer on D-Bus')), timeoutMs);
+    });
+    try {
+      return await Promise.race([bus.getProxyObject(BLUEZ, path), this.busFailed, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async managedObjects() {
-    const root = await this.bus.getProxyObject(BLUEZ, '/');
+    const root = await this.proxy('/');
     const objects = await root.getInterface(IFACE.om).GetManagedObjects();
     const out = {};
     for (const [path, ifaces] of Object.entries(objects)) {
@@ -108,7 +150,7 @@ class BluezClient {
       return path;
     }
     this.log.info(`scanning for ${match.address || `${match.namePrefix}...`}`);
-    const adapter = (await this.bus.getProxyObject(BLUEZ, adapterPath)).getInterface(IFACE.adapter);
+    const adapter = (await this.proxy(adapterPath)).getInterface(IFACE.adapter);
     await adapter.SetDiscoveryFilter({ Transport: new Variant('s', 'le') });
     let started = false;
     try {
@@ -143,7 +185,7 @@ class BluezClient {
   // A weak link (around -85 dBm) fails roughly two connects in three with HCI
   // status 0x3e "Connection Failed to be Established", hence the many attempts.
   async connect(devicePath, { onDisconnect, timeoutMs = 20000, attempts = 12 } = {}) {
-    const obj = await this.bus.getProxyObject(BLUEZ, devicePath);
+    const obj = await this.proxy(devicePath);
     const device = obj.getInterface(IFACE.device);
     const props = obj.getInterface(IFACE.props);
     await retry(() => device.Connect(), {
@@ -197,12 +239,12 @@ class BluezClient {
 
   // Write without response, as the phone app does.
   async write(charPath, data) {
-    const obj = await this.bus.getProxyObject(BLUEZ, charPath);
+    const obj = await this.proxy(charPath);
     await obj.getInterface(IFACE.char).WriteValue(data, { type: new Variant('s', 'command') });
   }
 
   async subscribe(charPath, onValue) {
-    const obj = await this.bus.getProxyObject(BLUEZ, charPath);
+    const obj = await this.proxy(charPath);
     const props = obj.getInterface(IFACE.props);
     props.on('PropertiesChanged', (iface, changed) => {
       if (iface === IFACE.char && changed.Value) {
@@ -213,7 +255,10 @@ class BluezClient {
   }
 
   close() {
-    this.bus.disconnect();
+    if (this.bus) {
+      this.bus.disconnect();
+      this.bus = null;
+    }
   }
 }
 
