@@ -88,7 +88,7 @@ Through the Homebridge UI, or in `config.json`:
 | `devices[].logNotifications` | `true` | Log anything the controller sends back (see below) |
 | `devices[].modes` | none | Names for modes 1-8, in order. Each named mode becomes a switch; leave a mode out by stopping the list early |
 | `devices[].brightnessGamma` | `2.2` | Slider curve: level = 127 x (percent/100)^gamma. 1 is linear; raise it if the top of the slider changes too little, lower it if low settings are too dark |
-| `devices[].speed` | `2` | Effect speed 1-3, sent with every mode change |
+| `devices[].speed` | `2` | Effect speed 1-3 ("Effect speed" in the plugin settings), sent with every effect change; a new value applies from the next effect you pick |
 | `adapter` | first adapter | BlueZ adapter, e.g. `hci1` |
 | `dbusAddress` | `/run/host-dbus/...` if mounted, else system bus | D-Bus address of BlueZ |
 
@@ -145,7 +145,7 @@ characteristic `ff02`.
 | Set clock | `E1 11 02 01 1F F0 <h> <m> <s>` |
 
 `T` is a fixed 41-byte table, see [`src/protocol.js`](src/protocol.js). The protocol was
-recovered from the official Android app; [`HANDOFF.md`](HANDOFF.md) has the details and
+recovered from the official Android app; [`docs/PROTOCOL.md`](docs/PROTOCOL.md) has the details and
 the open questions.
 
 > **Do not send guessed bytes to the controller.** Cheap BLE light controllers can be

@@ -1,15 +1,26 @@
 {
   "name": "homebridge-jumi-lights",
   "displayName": "JUMI i illumination Lights",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Homebridge plugin for JUMI \"i illumination\" Bluetooth Christmas lights: on/off and brightness from Apple Home.",
+  "author": "Patryk",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/evemorgen/homebridge-jumi-lights.git"
+  },
+  "bugs": {
+    "url": "https://github.com/evemorgen/homebridge-jumi-lights/issues"
+  },
+  "homepage": "https://github.com/evemorgen/homebridge-jumi-lights#readme",
   "main": "index.js",
   "files": [
     "index.js",
     "src/",
     "config.schema.json",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "docs/"
   ],
   "scripts": {
     "test": "node --test test/"
@@ -26,7 +37,6 @@
     "node": "^20.18.0 || ^22.10.0 || ^24.0.0 || ^26.0.0",
     "homebridge": "^1.8.0 || ^2.0.0"
   },
-  "license": "MIT",
   "dependencies": {
     "dbus-next": "^0.10.2"
   },

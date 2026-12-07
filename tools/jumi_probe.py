@@ -7,7 +7,7 @@
     python jumi_probe.py on <address>
     python jumi_probe.py off <address>
     python jumi_probe.py mode <address> <1-8> [speed 1-3]
-    python jumi_probe.py brightness <address> <0-40>
+    python jumi_probe.py brightness <address> <0-127>
     python jumi_probe.py clock <address>         # sync the controller clock to this Mac
     python jumi_probe.py raw <address> <hex>     # send arbitrary bytes (careful)
 
@@ -17,9 +17,7 @@ Close the i illumination app on the phone first: BLE allows one connection.
 On macOS the "address" is the UUID printed by `scan`, not a MAC.
 
 Frames below were recovered by static analysis of i illumination 2.3.0
-(com.jumi.application, arm64). They have NOT been tested on hardware yet.
-Unknowns: whether FF01 or FF02 is the write characteristic, and whether the
-app's send path adds anything to these frames before writing.
+(com.jumi.application, arm64); see docs/PROTOCOL.md for which are tested.
 """
 import asyncio
 import datetime
@@ -34,10 +32,11 @@ CHARS = {"ff01": BASE.format("ff01"), "ff02": BASE.format("ff02")}
 HEAD_CFG = bytes.fromhex("E1110201")    # mode/speed, timers, clock
 HEAD_STATE = bytes.fromhex("E2110201")  # power, brightness
 
-# Lookup byte sent alongside the brightness level (index = level 0..40).
-BRIGHTNESS_TABLE = bytes.fromhex(
-    "00468CD3FF1960A6ECFF3379C0FF064C93D9FF2066ACF3FF3980C6FF0C5399E0FF266CB3F9FF4086CC"
-)
+# Lookup byte sent alongside the brightness level (index = level 0..127).
+# 128 entries; entries 51-127 repeat entries 0-76.
+_T51 = "00468CD3FF1960A6ECFF3379C0FF064C93D9FF2066ACF3FF3980C6FF0C5399E0FF266CB3F9FF4086CCFF1359A0E6FF2C73B9FF"
+BRIGHTNESS_TABLE = bytes.fromhex(_T51 * 2 + _T51[:52])
+assert len(BRIGHTNESS_TABLE) == 128
 
 
 def power(on: bool) -> bytes:
@@ -51,7 +50,7 @@ def mode_speed(mode: int, speed: int = 2) -> bytes:
 
 
 def brightness(level: int) -> bytes:
-    level = max(0, min(40, level))
+    level = max(0, min(127, level))
     return HEAD_STATE + bytes([0x21, 0x01, BRIGHTNESS_TABLE[level], level])
 
 
