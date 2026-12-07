@@ -4,10 +4,14 @@
 // coalesces rapid HomeKit changes and drops the link when idle so the phone app
 // can still connect (the controller accepts one connection at a time).
 
-const { SERVICE_UUID, CHAR_UUIDS, powerFrame, brightnessFrame } = require('./protocol');
+const {
+  SERVICE_UUID, CHAR_UUIDS, powerFrame, brightnessFrame, modeFrame,
+} = require('./protocol');
 
 class Controller {
-  constructor({ ble, match, writeChar, idleMs, debounceMs, log, logNotifications }) {
+  constructor({
+    ble, match, writeChar, idleMs, debounceMs, log, logNotifications, speed = 2,
+  }) {
     this.ble = ble;
     this.match = match;
     this.writeChar = CHAR_UUIDS[writeChar];
@@ -15,14 +19,15 @@ class Controller {
     this.debounceMs = debounceMs;
     this.log = log;
     this.logNotifications = logNotifications;
+    this.speed = speed;
     this.link = null;
     this.devicePath = null;
     this.chars = null;
     this.queue = Promise.resolve();
     this.idleTimer = null;
     this.debounceTimer = null;
-    this.sent = { on: null, level: null }; // last state written to the lights
-    this.wanted = { on: null, level: null }; // latest state asked for by HomeKit
+    this.sent = { on: null, level: null, mode: null }; // last state written to the lights
+    this.wanted = { on: null, level: null, mode: null }; // latest state asked for by HomeKit
     this.waiters = [];
   }
 
@@ -55,6 +60,9 @@ class Controller {
     if (wanted.on === true && this.sent.on !== true) {
       frames.push(['on', powerFrame(true)]);
     }
+    if (wanted.mode !== null && wanted.mode !== this.sent.mode) {
+      frames.push([`mode ${wanted.mode} speed ${this.speed}`, modeFrame(wanted.mode, this.speed)]);
+    }
     if (wanted.level !== null && wanted.level > 0 && wanted.level !== this.sent.level) {
       frames.push([`brightness ${wanted.level}`, brightnessFrame(wanted.level)]);
     }
@@ -66,12 +74,17 @@ class Controller {
     if (frames.length === 0) {
       return;
     }
+    this.log.info(`sending ${frames.map(([label]) => label).join(', ')}`);
     try {
       await this.writeFrames(frames);
     } catch (err) {
+      if (err.code === 'NOT_FOUND') {
+        throw err; // a fresh scan right after a failed one will not find it either
+      }
       // One retry on a fresh connection: links to these controllers drop often.
       this.log.warn(`write failed (${err.message}), reconnecting and retrying once`);
       await this.drop();
+      this.devicePath = null;
       await this.writeFrames(frames);
     }
     if (wanted.on !== null) {
@@ -79,6 +92,9 @@ class Controller {
     }
     if (wanted.on !== false && wanted.level !== null && wanted.level > 0) {
       this.sent.level = wanted.level;
+    }
+    if (wanted.on !== false && wanted.mode !== null) {
+      this.sent.mode = wanted.mode;
     }
   }
 
@@ -105,13 +121,11 @@ class Controller {
       this.devicePath = await this.ble.discover(this.match);
       this.log.info(`found lights at ${this.devicePath}`);
     }
-    // The phone app may have changed the lights since the last link: forget
-    // what we sent so the full wanted state is written again.
-    this.sent = { on: null, level: null };
+    this.log.debug('connecting');
     this.link = await this.ble.connect(this.devicePath, {
       onDisconnect: () => {
         this.log.debug('lights disconnected');
-        this.link = null;
+        this.forgetLink();
       },
     });
     this.chars = await this.ble.characteristics(this.devicePath, SERVICE_UUID);
@@ -139,11 +153,18 @@ class Controller {
   async drop() {
     clearTimeout(this.idleTimer);
     const link = this.link;
-    this.link = null;
+    this.forgetLink();
     if (link) {
       await link.disconnect();
       this.log.debug('disconnected (idle)');
     }
+  }
+
+  // Once the link is gone the phone app may change the lights, so forget what
+  // was sent: the next command writes the full wanted state again.
+  forgetLink() {
+    this.link = null;
+    this.sent = { on: null, level: null, mode: null };
   }
 
   async shutdown() {

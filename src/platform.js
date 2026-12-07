@@ -3,7 +3,9 @@
 const fs = require('fs');
 const { BluezClient } = require('./bluez');
 const { Controller } = require('./controller');
-const { percentToLevel, levelToPercent, MAX_LEVEL } = require('./protocol');
+const {
+  percentToLevel, levelToPercent, MAX_LEVEL, MODES, SPEEDS,
+} = require('./protocol');
 
 const PLUGIN_NAME = 'homebridge-jumi-lights';
 const PLATFORM_NAME = 'JumiLights';
@@ -26,6 +28,10 @@ class JumiPlatform {
     api.on('shutdown', () => this.shutdown());
   }
 
+  createBle(options) {
+    return new BluezClient(options);
+  }
+
   configureAccessory(accessory) {
     this.cached.set(accessory.UUID, accessory);
   }
@@ -34,7 +40,7 @@ class JumiPlatform {
     const devices = Array.isArray(this.config.devices) ? this.config.devices : [];
     const busAddress = this.config.dbusAddress || defaultBusAddress();
     if (devices.length > 0) {
-      this.ble = new BluezClient({ busAddress, adapter: this.config.adapter, log: this.log });
+      this.ble = this.createBle({ busAddress, adapter: this.config.adapter, log: this.log });
       this.log.info(`using BlueZ on ${busAddress || 'the system bus'}`);
     }
     const keep = new Set();
@@ -48,6 +54,7 @@ class JumiPlatform {
         this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
       }
       this.bind(accessory, dev);
+      this.api.updatePlatformAccessories([accessory]);
     });
     const stale = [...this.cached.values()].filter((a) => !keep.has(a.UUID));
     if (stale.length > 0) {
@@ -56,7 +63,7 @@ class JumiPlatform {
   }
 
   bind(accessory, dev) {
-    const { Service, Characteristic, HapStatusError, HAPStatus } = this.api.hap;
+    const { Service, Characteristic } = this.api.hap;
     const name = dev.name || 'Christmas Lights';
     const log = prefixed(this.log, name);
     const controller = new Controller({
@@ -67,12 +74,13 @@ class JumiPlatform {
       debounceMs: 300,
       log,
       logNotifications: dev.logNotifications !== false,
+      speed: Math.max(1, Math.min(SPEEDS, Number(dev.speed) || 2)),
     });
     this.controllers.push(controller);
 
     // The controller's state reports are not decoded yet, so HomeKit shows the
     // last state we set, persisted across restarts.
-    const state = accessory.context.state || { on: false, level: MAX_LEVEL };
+    const state = accessory.context.state || { on: false, level: MAX_LEVEL, mode: null };
     accessory.context.state = state;
 
     accessory.getService(Service.AccessoryInformation)
@@ -81,32 +89,111 @@ class JumiPlatform {
       .setCharacteristic(Characteristic.SerialNumber, dev.address || dev.namePrefix || 'Lamp');
 
     const bulb = accessory.getService(Service.Lightbulb) || accessory.addService(Service.Lightbulb, name);
-    const fail = (err) => {
-      log.error(err.message);
-      throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
-    };
+    const { On, Brightness } = Characteristic;
 
-    bulb.getCharacteristic(Characteristic.On)
+    // HomeKit marks an accessory "No Response" if a set takes more than a few
+    // seconds, and finding plus connecting to the lights can take longer. So
+    // answer HomeKit at once, write in the background, and roll the tiles back
+    // if the write fails.
+    const send = (partial, rollback) => {
+      controller.set(partial).catch((err) => {
+        log.error(`lights not updated: ${err.message}`);
+        rollback();
+      });
+    };
+    const persist = () => this.api.updatePlatformAccessories([accessory]);
+
+    bulb.getCharacteristic(On)
       .onGet(() => state.on)
-      .onSet(async (value) => {
+      .onSet((value) => {
+        const before = state.on;
         state.on = Boolean(value);
-        await controller.set({ on: state.on, level: state.level }).catch(fail);
+        persist();
+        send({ on: state.on, level: state.level, mode: state.mode ?? null }, () => {
+          state.on = before;
+          bulb.updateCharacteristic(On, before);
+          persist();
+        });
       });
 
-    bulb.getCharacteristic(Characteristic.Brightness)
+    bulb.getCharacteristic(Brightness)
       .onGet(() => levelToPercent(state.level))
-      .onSet(async (value) => {
+      .onSet((value) => {
         const level = percentToLevel(Number(value));
         if (level === 0) {
-          // HomeKit sends 0 % when dragging the slider to the bottom: treat as off.
-          state.on = false;
-          await controller.set({ on: false }).catch(fail);
-          bulb.updateCharacteristic(Characteristic.On, false);
+          // HomeKit sends 0 % when the slider hits the bottom: treat as off.
+          bulb.setCharacteristic(On, false);
           return;
         }
+        const before = state.level;
         state.level = level;
-        await controller.set({ level }).catch(fail);
+        persist();
+        send({ level }, () => {
+          state.level = before;
+          bulb.updateCharacteristic(Brightness, levelToPercent(before));
+          persist();
+        });
       });
+
+    this.bindModes(accessory, dev, state, send, persist, bulb);
+  }
+
+  // Effects as a group of switches: turning one on selects that mode (and turns
+  // the lights on); the others turn off. HomeKit has no effect characteristic.
+  bindModes(accessory, dev, state, send, persist, bulb) {
+    const { Service, Characteristic } = this.api.hap;
+    const names = Array.isArray(dev.modes) ? dev.modes.slice(0, MODES) : [];
+    const switches = [];
+    for (let mode = 1; mode <= MODES; mode += 1) {
+      const subtype = `mode-${mode}`;
+      const existing = accessory.getServiceById(Service.Switch, subtype);
+      const name = names[mode - 1];
+      if (!name) {
+        if (existing) {
+          accessory.removeService(existing);
+        }
+        continue;
+      }
+      const sw = existing || accessory.addService(Service.Switch, name, subtype);
+      sw.setCharacteristic(Characteristic.Name, name);
+      if (!existing) {
+        // Set once: a rename in the Home app must survive restarts.
+        sw.setCharacteristic(Characteristic.ConfiguredName, name);
+      }
+      switches.push([mode, sw]);
+    }
+    const refresh = () => {
+      for (const [mode, sw] of switches) {
+        sw.updateCharacteristic(Characteristic.On, state.on && state.mode === mode);
+      }
+    };
+    for (const [mode, sw] of switches) {
+      sw.getCharacteristic(Characteristic.On)
+        .onGet(() => state.on && state.mode === mode)
+        .onSet((value) => {
+          if (!value) {
+            // A mode cannot be "unselected"; switching the active one off turns the lights off.
+            if (state.mode === mode && state.on) {
+              bulb.setCharacteristic(Characteristic.On, false);
+            }
+            setImmediate(refresh);
+            return;
+          }
+          const before = { on: state.on, mode: state.mode };
+          state.on = true;
+          state.mode = mode;
+          persist();
+          setImmediate(refresh);
+          bulb.updateCharacteristic(Characteristic.On, true);
+          send({ on: true, mode, level: state.level }, () => {
+            Object.assign(state, before);
+            bulb.updateCharacteristic(Characteristic.On, before.on);
+            refresh();
+            persist();
+          });
+        });
+    }
+    bulb.getCharacteristic(Characteristic.On).on('change', () => setImmediate(refresh));
   }
 
   async shutdown() {

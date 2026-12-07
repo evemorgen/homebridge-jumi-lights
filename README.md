@@ -14,7 +14,7 @@ the Home app as a dimmable light bulb you can use in scenes, automations and Sir
 |---|---|---|
 | On / off | `On` | tested on hardware |
 | Brightness (41 steps) | `Brightness` 0-100 % mapped to level 0-40 | tested on hardware |
-| Effects (8 modes, 3 speeds) | not exposed yet | protocol known, not tested |
+| Effects (8 modes, 3 speeds) | optional switches, one per named mode | protocol known, being tested |
 | Built-in timer and clock | not exposed | protocol partly known |
 | State read-back | not yet: HomeKit shows the last state set from HomeKit | notifications are logged to learn the format |
 
@@ -85,8 +85,25 @@ Through the Homebridge UI, or in `config.json`:
 | `devices[].writeCharacteristic` | `ff02` | GATT characteristic for commands |
 | `devices[].idleDisconnectSeconds` | `30` | Drop the BLE link when idle so the phone app can connect; `0` keeps it open |
 | `devices[].logNotifications` | `true` | Log anything the controller sends back (see below) |
+| `devices[].modes` | none | Names for modes 1-8, in order. Each named mode becomes a switch; leave a mode out by stopping the list early |
+| `devices[].speed` | `2` | Effect speed 1-3, sent with every mode change |
 | `adapter` | first adapter | BlueZ adapter, e.g. `hci1` |
 | `dbusAddress` | `/run/host-dbus/...` if mounted, else system bus | D-Bus address of BlueZ |
+
+### Effects
+
+HomeKit has no "effect" characteristic, so each mode you name becomes a switch on the
+same accessory:
+
+```json
+{ "name": "Christmas Tree", "modes": ["Steady", "Waves", "Sequential", "Slo-glo", "Chasing", "Fade", "Twinkle", "Combination"] }
+```
+
+The names above are only an example: the order of effects differs between controllers,
+so check yours with `tools/jumi_probe.py mode <address> 1` to `8` and name them after
+what you see. Turning a mode switch on selects that effect and turns the lights on; the
+other mode switches turn off. Turning the active one off turns the lights off. Mode
+switches work in scenes, automations and with Siri ("turn on Twinkle").
 
 With several sets of lights, add one entry per set with its `address`.
 
@@ -111,6 +128,14 @@ the open questions.
 
 > **Do not send guessed bytes to the controller.** Cheap BLE light controllers can be
 > bricked by malformed writes. Only frames from the table above are used by the plugin.
+
+## Troubleshooting
+
+- **The tile flips back after a few seconds**: the write failed. The Homebridge log says
+  why, usually `no BLE device ... seen`: the host's adapter is out of range, the lights
+  are unpowered, or the phone app is connected.
+- The plugin answers HomeKit at once and writes in the background, so a slow or failed
+  BLE link never shows as "No Response".
 
 ## Help wanted: state notifications
 

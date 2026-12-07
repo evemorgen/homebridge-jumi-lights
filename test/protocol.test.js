@@ -34,3 +34,9 @@ test('percent maps to level with a floor of 1 for any non-zero value', () => {
     assert.strictEqual(p.percentToLevel(p.levelToPercent(l)), l);
   }
 });
+
+test('mode frames carry mode and speed, clamped', () => {
+  assert.strictEqual(hex(p.modeFrame(1, 2)), 'e111020104f00102');
+  assert.strictEqual(hex(p.modeFrame(8, 3)), 'e111020104f00803');
+  assert.strictEqual(hex(p.modeFrame(9, 0)), 'e111020104f00801');
+});

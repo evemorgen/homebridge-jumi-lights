@@ -86,6 +86,7 @@ class BluezClient {
     if (path) {
       return path;
     }
+    this.log.info(`scanning for ${match.address || `${match.namePrefix}...`}`);
     const adapter = (await this.bus.getProxyObject(BLUEZ, adapterPath)).getInterface(IFACE.adapter);
     await adapter.SetDiscoveryFilter({ Transport: new Variant('s', 'le') });
     let started = false;
@@ -111,7 +112,9 @@ class BluezClient {
     }
     if (!path) {
       const what = match.address || `a name starting with "${match.namePrefix}"`;
-      throw new Error(`no BLE device with ${what} seen within ${timeoutMs / 1000} s (out of range, unpowered, or connected to the phone app?)`);
+      const err = new Error(`no BLE device with ${what} seen within ${timeoutMs / 1000} s (out of range, unpowered, or connected to the phone app?)`);
+      err.code = 'NOT_FOUND';
+      throw err;
     }
     return path;
   }

@@ -23,19 +23,41 @@
         "items": {
           "type": "object",
           "properties": {
-            "name": { "title": "Name", "type": "string", "default": "Christmas Lights", "required": true },
+            "name": {
+              "title": "Name",
+              "type": "string",
+              "default": "Christmas Lights",
+              "required": true
+            },
             "address": {
               "title": "Bluetooth address",
               "type": "string",
               "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$",
               "description": "Pin one controller by MAC. Empty: first device whose name starts with the prefix below."
             },
-            "namePrefix": { "title": "Name prefix", "type": "string", "default": "Lamp" },
+            "namePrefix": {
+              "title": "Name prefix",
+              "type": "string",
+              "default": "Lamp"
+            },
             "writeCharacteristic": {
               "title": "Write characteristic",
               "type": "string",
               "default": "ff02",
-              "oneOf": [{ "title": "FF02", "enum": ["ff02"] }, { "title": "FF01", "enum": ["ff01"] }]
+              "oneOf": [
+                {
+                  "title": "FF02",
+                  "enum": [
+                    "ff02"
+                  ]
+                },
+                {
+                  "title": "FF01",
+                  "enum": [
+                    "ff01"
+                  ]
+                }
+              ]
             },
             "idleDisconnectSeconds": {
               "title": "Disconnect after idle (s)",
@@ -48,6 +70,23 @@
               "title": "Log controller notifications",
               "type": "boolean",
               "default": true
+            },
+            "modes": {
+              "title": "Effect switches",
+              "type": "array",
+              "maxItems": 8,
+              "description": "Optional. One name per controller mode, in order (mode 1, mode 2, ...). Each named mode becomes a switch in Home. Leave empty for no effect switches.",
+              "items": {
+                "type": "string",
+                "title": "Mode name"
+              }
+            },
+            "speed": {
+              "title": "Effect speed",
+              "type": "integer",
+              "default": 2,
+              "minimum": 1,
+              "maximum": 3
             }
           }
         }

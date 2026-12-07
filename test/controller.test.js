@@ -13,7 +13,17 @@ function fakeBle({ failWrites = 0 } = {}) {
     connects: 0,
     disconnects: 0,
     failWrites,
-    async discover() { return '/org/bluez/hci0/dev_X'; },
+    discovers: 0,
+    notFound: false,
+    async discover() {
+      ble.discovers += 1;
+      if (ble.notFound) {
+        const err = new Error('not seen');
+        err.code = 'NOT_FOUND';
+        throw err;
+      }
+      return '/org/bluez/hci0/dev_X';
+    },
     async connect() {
       ble.connects += 1;
       return { disconnect: async () => { ble.disconnects += 1; } };
@@ -79,4 +89,34 @@ test('idle timeout drops the link', async () => {
   await new Promise((r) => setTimeout(r, 40));
   assert.strictEqual(ble.disconnects, 1);
   assert.strictEqual(c.link, null);
+});
+
+test('a device that is not found fails at once, without a second scan', async () => {
+  const ble = fakeBle();
+  ble.notFound = true;
+  const c = make(ble);
+  await assert.rejects(c.set({ on: true }), /not seen/);
+  assert.strictEqual(ble.discovers, 1);
+});
+
+test('mode is sent after power and before brightness, and only when it changes', async () => {
+  const ble = fakeBle();
+  const c = make(ble, { speed: 3 });
+  await c.set({ on: true, mode: 4, level: 40 });
+  await c.set({ mode: 4 });
+  await c.set({ mode: 5 });
+  assert.deepStrictEqual(ble.writes, [
+    '/c2:e2110201000101', '/c2:e111020104f00403', '/c2:e21102012101cc28', '/c2:e111020104f00503',
+  ]);
+});
+
+test('a new connection resends the full state', async () => {
+  const ble = fakeBle();
+  const c = make(ble);
+  await c.set({ on: true, level: 40 });
+  await c.drop();
+  await c.set({ level: 40 });
+  assert.deepStrictEqual(ble.writes, [
+    '/c2:e2110201000101', '/c2:e21102012101cc28', '/c2:e2110201000101', '/c2:e21102012101cc28',
+  ]);
 });

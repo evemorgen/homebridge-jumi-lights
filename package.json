@@ -29,5 +29,8 @@
   "license": "MIT",
   "dependencies": {
     "dbus-next": "^0.10.2"
+  },
+  "devDependencies": {
+    "hap-nodejs": "^0.14.3"
   }
 }
