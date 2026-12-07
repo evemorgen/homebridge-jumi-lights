@@ -18,6 +18,8 @@ class FakePlatformAccessory {
     this.inner = new hap.Accessory(name, uuid);
   }
 
+  get services() { return this.inner.services; }
+
   getService(t) { return this.inner.getService(t); }
 
   getServiceById(t, sub) { return this.inner.getServiceById(t, sub); }
@@ -63,7 +65,9 @@ function boot(device, ble) {
   platform.createBle = () => ble;
   handlers.didFinishLaunching();
   const accessory = registered[0];
-  return { platform, accessory, bulb: accessory.getService(Service.Lightbulb) };
+  return {
+    platform, accessory, effects: registered[1], registered, bulb: accessory.getService(Service.Lightbulb),
+  };
 }
 
 test('HomeKit gets an answer at once even when BLE is slow', async () => {
@@ -95,14 +99,19 @@ test('a failed write rolls the Home tile back', async () => {
   await platform.shutdown();
 });
 
-test('named modes become switches that act as a group', async () => {
+test('named modes become switches on a separate accessory that act as a group', async () => {
   const ble = fakeBle();
-  const { platform, accessory, bulb } = boot({ name: 'Tree', modes: ['Steady', 'Twinkle'], speed: 1 }, ble);
-  const steady = accessory.getServiceById(Service.Switch, 'mode-1');
-  const twinkle = accessory.getServiceById(Service.Switch, 'mode-2');
+  const {
+    platform, accessory, effects, registered, bulb,
+  } = boot({ name: 'Tree', modes: ['Steady', 'Twinkle'], speed: 1 }, ble);
+  assert.strictEqual(registered.length, 2);
+  assert.strictEqual(effects.displayName, 'Tree Effects');
+  assert.strictEqual(accessory.getService(Service.Switch), undefined);
+  const steady = effects.getServiceById(Service.Switch, 'mode-1');
+  const twinkle = effects.getServiceById(Service.Switch, 'mode-2');
   assert.ok(steady && twinkle);
   assert.strictEqual(bulb.isPrimaryService, true);
-  assert.strictEqual(accessory.getServiceById(Service.Switch, 'mode-3'), undefined);
+  assert.strictEqual(effects.getServiceById(Service.Switch, 'mode-3'), undefined);
 
   await twinkle.getCharacteristic(Characteristic.On).handleSetRequest(true);
   await wait(450);
@@ -121,4 +130,9 @@ test('named modes become switches that act as a group', async () => {
   assert.strictEqual(ble.writes.at(-1), 'e2110201000100');
   assert.strictEqual(steady.getCharacteristic(Characteristic.On).value, false);
   await platform.shutdown();
+});
+
+test('no modes configured means no effects accessory', () => {
+  const { registered } = boot({ name: 'Tree' }, fakeBle());
+  assert.strictEqual(registered.length, 1);
 });

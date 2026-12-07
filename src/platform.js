@@ -53,8 +53,24 @@ class JumiPlatform {
         accessory = new this.api.platformAccessory(dev.name || 'Christmas Lights', uuid);
         this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
       }
-      this.bind(accessory, dev);
+      const ctx = this.bind(accessory, dev);
       this.api.updatePlatformAccessories([accessory]);
+
+      // Effects get their own accessory (their own tile in Home), sharing the
+      // link and state with the light.
+      const names = Array.isArray(dev.modes) ? dev.modes.filter(Boolean).slice(0, MODES) : [];
+      if (names.length > 0) {
+        const effectsUuid = this.api.hap.uuid.generate(`${PLATFORM_NAME}:${id}:effects`);
+        keep.add(effectsUuid);
+        let effects = this.cached.get(effectsUuid);
+        if (!effects) {
+          effects = new this.api.platformAccessory(`${dev.name || 'Christmas Lights'} Effects`, effectsUuid);
+          this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [effects]);
+        }
+        ctx.persistAlso(effects);
+        this.bindModes(effects, dev, ctx);
+        this.api.updatePlatformAccessories([effects]);
+      }
     });
     const stale = [...this.cached.values()].filter((a) => !keep.has(a.UUID));
     if (stale.length > 0) {
@@ -104,7 +120,8 @@ class JumiPlatform {
         rollback();
       });
     };
-    const persist = () => this.api.updatePlatformAccessories([accessory]);
+    const persisted = [accessory];
+    const persist = () => this.api.updatePlatformAccessories(persisted);
 
     bulb.getCharacteristic(On)
       .onGet(() => state.on)
@@ -138,13 +155,29 @@ class JumiPlatform {
         });
       });
 
-    this.bindModes(accessory, dev, state, send, persist, bulb);
+    // Mode switches used to live on this accessory; they now have their own.
+    for (const svc of [...accessory.services]) {
+      if (svc.UUID === Service.Switch.UUID && String(svc.subtype || '').startsWith('mode-')) {
+        accessory.removeService(svc);
+      }
+    }
+
+    return {
+      state, send, persist, bulb, controller,
+      persistAlso: (other) => persisted.push(other),
+    };
   }
 
-  // Effects as a group of switches: turning one on selects that mode (and turns
+  // Effects as a group of switches on their own accessory: turning one on selects that mode (and turns
   // the lights on); the others turn off. HomeKit has no effect characteristic.
-  bindModes(accessory, dev, state, send, persist, bulb) {
+  bindModes(accessory, dev, {
+    state, send, persist, bulb,
+  }) {
     const { Service, Characteristic } = this.api.hap;
+    accessory.getService(Service.AccessoryInformation)
+      .setCharacteristic(Characteristic.Manufacturer, 'JUMI')
+      .setCharacteristic(Characteristic.Model, 'i illumination BLE effects')
+      .setCharacteristic(Characteristic.SerialNumber, `${dev.address || dev.namePrefix || 'Lamp'}-effects`);
     const names = Array.isArray(dev.modes) ? dev.modes.slice(0, MODES) : [];
     const switches = [];
     for (let mode = 1; mode <= MODES; mode += 1) {
