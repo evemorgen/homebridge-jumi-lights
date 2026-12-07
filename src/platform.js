@@ -90,6 +90,8 @@ class JumiPlatform {
       .setCharacteristic(Characteristic.SerialNumber, dev.address || dev.namePrefix || 'Lamp');
 
     const bulb = accessory.getService(Service.Lightbulb) || accessory.addService(Service.Lightbulb, name);
+    // The light is the tile's main control; mode switches show up inside the tile.
+    bulb.setPrimaryService(true);
     const { On, Brightness } = Characteristic;
 
     // HomeKit marks an accessory "No Response" if a set takes more than a few

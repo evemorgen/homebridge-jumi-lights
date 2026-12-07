@@ -101,6 +101,7 @@ test('named modes become switches that act as a group', async () => {
   const steady = accessory.getServiceById(Service.Switch, 'mode-1');
   const twinkle = accessory.getServiceById(Service.Switch, 'mode-2');
   assert.ok(steady && twinkle);
+  assert.strictEqual(bulb.isPrimaryService, true);
   assert.strictEqual(accessory.getServiceById(Service.Switch, 'mode-3'), undefined);
 
   await twinkle.getCharacteristic(Characteristic.On).handleSetRequest(true);
