@@ -105,6 +105,10 @@ what you see. Turning a mode switch on selects that effect and turns the lights 
 other mode switches turn off. Turning the active one off turns the lights off. Mode
 switches work in scenes, automations and with Siri ("turn on Twinkle").
 
+Running the plugin as a **child bridge** is recommended (Homebridge UI: plugin
+settings, "Bridge Settings"): BLE work then stays in its own process, and restarting the
+plugin does not restart your other accessories.
+
 With several sets of lights, add one entry per set with its `address`.
 
 Find the address with `bluetoothctl scan le` and look for `Lamp…`.
