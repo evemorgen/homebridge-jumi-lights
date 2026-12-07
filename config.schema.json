@@ -64,7 +64,7 @@
               "type": "integer",
               "default": 30,
               "minimum": 0,
-              "description": "Drop the BLE link after this long so the phone app can connect. 0 keeps it open."
+              "description": "Drop the BLE link after this long so the phone app can connect. 0 keeps it open and reconnects in the background: commands from Home are then instant, which helps a lot on a weak link."
             },
             "logNotifications": {
               "title": "Log controller notifications",

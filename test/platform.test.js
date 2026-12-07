@@ -81,7 +81,7 @@ test('on and brightness reach the lights', async () => {
   await bulb.getCharacteristic(Characteristic.On).handleSetRequest(true);
   await bulb.getCharacteristic(Characteristic.Brightness).handleSetRequest(50);
   await wait(450);
-  assert.deepStrictEqual(ble.writes, ['e2110201000101', 'e211020121016614']);
+  assert.deepStrictEqual(ble.writes, ['e2110201000101', 'e21102012101ff40']);
   await platform.shutdown();
 });
 
@@ -105,7 +105,7 @@ test('named modes become switches that act as a group', async () => {
 
   await twinkle.getCharacteristic(Characteristic.On).handleSetRequest(true);
   await wait(450);
-  assert.deepStrictEqual(ble.writes, ['e2110201000101', 'e111020104f00201', 'e21102012101cc28']);
+  assert.deepStrictEqual(ble.writes, ['e2110201000101', 'e111020104f00201', 'e21102012101807f']);
   assert.strictEqual(bulb.getCharacteristic(Characteristic.On).value, true);
 
   await steady.getCharacteristic(Characteristic.On).handleSetRequest(true);

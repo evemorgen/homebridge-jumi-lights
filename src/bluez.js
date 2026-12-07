@@ -23,7 +23,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // transient connect errors are retried a few times.
 const TRANSIENT = /le-connection-abort-by-local|le-connection-abort-by-remote|Software caused connection abort|InProgress|br-connection-canceled|Operation already in progress|org\.bluez\.Error\.Failed/;
 
-async function retry(fn, { attempts = 4, delayMs = 750, isTransient = (err) => TRANSIENT.test(`${err.type || ''} ${err.message || ''}`), onRetry } = {}) {
+async function retry(fn, { attempts = 4, delayMs = 750, maxDelayMs = 2000, isTransient = (err) => TRANSIENT.test(`${err.type || ''} ${err.message || ''}`), onRetry } = {}) {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await fn(attempt);
@@ -34,7 +34,7 @@ async function retry(fn, { attempts = 4, delayMs = 750, isTransient = (err) => T
       if (onRetry) {
         onRetry(err, attempt);
       }
-      await sleep(delayMs * attempt);
+      await sleep(Math.min(delayMs * attempt, maxDelayMs));
     }
   }
 }
@@ -140,11 +140,15 @@ class BluezClient {
     return path;
   }
 
-  async connect(devicePath, { onDisconnect, timeoutMs = 20000 } = {}) {
+  // A weak link (around -85 dBm) fails roughly two connects in three with HCI
+  // status 0x3e "Connection Failed to be Established", hence the many attempts.
+  async connect(devicePath, { onDisconnect, timeoutMs = 20000, attempts = 12 } = {}) {
     const obj = await this.bus.getProxyObject(BLUEZ, devicePath);
     const device = obj.getInterface(IFACE.device);
     const props = obj.getInterface(IFACE.props);
     await retry(() => device.Connect(), {
+      attempts,
+      delayMs: 500,
       onRetry: (err, attempt) => this.log.debug(`connect attempt ${attempt} failed (${err.message}), retrying`),
     });
     const deadline = Date.now() + timeoutMs;

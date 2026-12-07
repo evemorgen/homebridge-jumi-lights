@@ -66,12 +66,16 @@ GATT: `ff02` = write-without-response (the only writable characteristic), `ff01`
 | Frame | Lights react | Reply on ff01 |
 |---|---|---|
 | Mode `E1 11 02 01 04 F0 <m> <s>` | yes | `E3 11 02 01 04 F0 <m> <s>` (echo with E1 -> E3) |
-| On / off `E2 ...` | no | none |
-| Brightness `E2 ...` (levels 5, 40) | no | none |
+| On / off `E2 ...` | yes (seen later; earlier tests ran while the lights were at very low brightness) | none |
+| Brightness `E2 ...` | yes: levels 5, 20, 40, 60, 80, 100, 127 each brighter | none |
 
 The same bytes were sent from macOS (bleak) and from Linux (BlueZ D-Bus): same result,
-so the transport is not the cause. The earlier "on/off/brightness works" report was
-confounded; only mode frames are confirmed.
+so the transport is not the cause. E2 frames are never acknowledged, E1 frames are.
+Brightness runs to level 127 (full 128-entry table, see below).
+
+The Homebridge host (Mac mini 2014, Broadcom BCM20702B0 `05ac:8289`, no firmware patch)
+receives the lights at about -84 dBm; LE connects then fail about 2 times in 3 with HCI
+status 0x3e. The plugin retries and can keep the link open.
 
 BlueZ on the Homebridge host refuses the first LE connect with
 `le-connection-abort-by-local`; the second attempt works (the plugin retries).

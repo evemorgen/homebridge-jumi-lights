@@ -77,6 +77,7 @@ class JumiPlatform {
       speed: Math.max(1, Math.min(SPEEDS, Number(dev.speed) || 2)),
     });
     this.controllers.push(controller);
+    controller.start();
 
     // The controller's state reports are not decoded yet, so HomeKit shows the
     // last state we set, persisted across restarts.

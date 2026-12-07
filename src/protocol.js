@@ -12,13 +12,17 @@ const CHAR_UUIDS = {
 
 const HEAD_STATE = [0xe2, 0x11, 0x02, 0x01]; // power, brightness
 const HEAD_CFG = [0xe1, 0x11, 0x02, 0x01]; // mode/speed, timers, clock
-const MAX_LEVEL = 40;
+const MAX_LEVEL = 127;
 const MODES = 8;
 const SPEEDS = 3;
 
-// Byte sent alongside the brightness level, index = level 0..40.
+// Byte sent alongside the brightness level, index = level 0..127. Taken from the
+// app's 128-entry table (initialiser at 0x3c010c in libapp.so); it repeats every
+// 51 entries. Levels up to 127 were confirmed on hardware to keep getting brighter.
 const BRIGHTNESS_TABLE = Buffer.from(
-  '00468CD3FF1960A6ECFF3379C0FF064C93D9FF2066ACF3FF3980C6FF0C5399E0FF266CB3F9FF4086CC',
+  '00468CD3FF1960A6ECFF3379C0FF064C93D9FF2066ACF3FF3980C6FF0C5399E0FF266CB3F9FF4086CCFF1359A0E6FF2C73B9FF'
+  + '00468CD3FF1960A6ECFF3379C0FF064C93D9FF2066ACF3FF3980C6FF0C5399E0FF266CB3F9FF4086CCFF1359A0E6FF2C73B9FF'
+  + '00468CD3FF1960A6ECFF3379C0FF064C93D9FF2066ACF3FF3980',
   'hex',
 );
 
@@ -40,7 +44,7 @@ function modeFrame(mode, speed) {
   return Buffer.from([...HEAD_CFG, 0x04, 0xf0, clamp(mode, 1, MODES), clamp(speed, 1, SPEEDS)]);
 }
 
-// HomeKit brightness (0-100 %) to controller level (0-40). Any non-zero
+// HomeKit brightness (0-100 %) to controller level (0-127). Any non-zero
 // percentage maps to at least level 1 so "1 %" is never silently dark.
 function percentToLevel(percent) {
   const p = clamp(percent, 0, 100);

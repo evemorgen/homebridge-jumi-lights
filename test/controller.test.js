@@ -6,6 +6,7 @@ const { Controller } = require('../src/controller');
 const { CHAR_UUIDS } = require('../src/protocol');
 
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function fakeBle({ failWrites = 0 } = {}) {
   const ble = {
@@ -24,8 +25,9 @@ function fakeBle({ failWrites = 0 } = {}) {
       }
       return '/org/bluez/hci0/dev_X';
     },
-    async connect() {
+    async connect(_, opts = {}) {
       ble.connects += 1;
+      ble.onDisconnect = opts.onDisconnect;
       return { disconnect: async () => { ble.disconnects += 1; } };
     },
     async characteristics() {
@@ -48,7 +50,7 @@ function fakeBle({ failWrites = 0 } = {}) {
 
 function make(ble, opts = {}) {
   return new Controller({
-    ble, match: { namePrefix: 'Lamp' }, writeChar: 'ff02', idleMs: 0, debounceMs: 5, log: quiet, logNotifications: false, ...opts,
+    ble, match: { namePrefix: 'Lamp' }, writeChar: 'ff02', idleMs: 60000, debounceMs: 5, log: quiet, logNotifications: false, ...opts,
   });
 }
 
@@ -119,4 +121,33 @@ test('a new connection resends the full state', async () => {
   assert.deepStrictEqual(ble.writes, [
     '/c2:e2110201000101', '/c2:e21102012101cc28', '/c2:e2110201000101', '/c2:e21102012101cc28',
   ]);
+});
+
+test('keep-connected mode connects at start and reconnects after a drop', async () => {
+  const ble = fakeBle();
+  const c = make(ble, { idleMs: 0 });
+  c.start();
+  await wait(20);
+  assert.strictEqual(ble.connects, 1);
+  assert.ok(c.link);
+  ble.onDisconnect();
+  assert.strictEqual(c.link, null);
+  await wait(2100);
+  assert.strictEqual(ble.connects, 2);
+  assert.ok(c.link);
+  await c.set({ on: true });
+  assert.strictEqual(ble.connects, 2);
+  assert.deepStrictEqual(ble.writes, ['/c2:e2110201000101']);
+  await c.shutdown();
+});
+
+test('shutdown stops background reconnects', async () => {
+  const ble = fakeBle();
+  const c = make(ble, { idleMs: 0 });
+  c.start();
+  await wait(20);
+  await c.shutdown();
+  ble.onDisconnect();
+  await wait(2100);
+  assert.strictEqual(ble.connects, 1);
 });

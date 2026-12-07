@@ -12,8 +12,8 @@ the Home app as a dimmable light bulb you can use in scenes, automations and Sir
 
 | Feature | HomeKit | Status |
 |---|---|---|
-| On / off | `On` | **does not work yet**: the controller ignores the frame |
-| Brightness | `Brightness` | **does not work yet**: the controller ignores the frame |
+| On / off | `On` | sent and accepted without acknowledgement; confirm on your set |
+| Brightness (127 steps) | `Brightness` 1-100 % mapped to level 1-127 | works on hardware (no acknowledgement from the controller) |
 | Effects (8 modes, 3 speeds) | optional switches, one per named mode | works on hardware (controller acknowledges) |
 | Built-in timer and clock | not exposed | protocol partly known |
 | State read-back | not yet: HomeKit shows the last state set from HomeKit | notifications are logged to learn the format |
@@ -83,7 +83,7 @@ Through the Homebridge UI, or in `config.json`:
 | `devices[].address` | | Bluetooth MAC to pin one controller. Without it the first device whose name starts with `namePrefix` is used |
 | `devices[].namePrefix` | `Lamp` | Controllers advertise as `Lamp` plus 8 hex digits, e.g. `LampDB7240AA` |
 | `devices[].writeCharacteristic` | `ff02` | GATT characteristic for commands |
-| `devices[].idleDisconnectSeconds` | `30` | Drop the BLE link when idle so the phone app can connect; `0` keeps it open |
+| `devices[].idleDisconnectSeconds` | `30` | Drop the BLE link when idle so the phone app can connect; `0` keeps it open and reconnects in the background (recommended when the phone app is not used, and on weak links) |
 | `devices[].logNotifications` | `true` | Log anything the controller sends back (see below) |
 | `devices[].modes` | none | Names for modes 1-8, in order. Each named mode becomes a switch; leave a mode out by stopping the list early |
 | `devices[].speed` | `2` | Effect speed 1-3, sent with every mode change |
@@ -135,6 +135,11 @@ the open questions.
 
 ## Troubleshooting
 
+- **`le-connection-abort-by-local` in the log**: the link layer could not establish the
+  connection (HCI status 0x3e), typical below about -80 dBm. The plugin retries 12 times;
+  with `idleDisconnectSeconds: 0` it also keeps the link up so this happens rarely. A
+  better-placed or external Bluetooth adapter fixes it for good. Check the signal with
+  `sudo btmon` during `bluetoothctl scan le`.
 - **The tile flips back after a few seconds**: the write failed. The Homebridge log says
   why, usually `no BLE device ... seen`: the host's adapter is out of range, the lights
   are unpowered, or the phone app is connected.

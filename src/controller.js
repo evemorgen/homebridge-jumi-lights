@@ -1,8 +1,10 @@
 'use strict';
 
-// Owns the BLE link to one controller: connects on demand, serialises writes,
-// coalesces rapid HomeKit changes and drops the link when idle so the phone app
-// can still connect (the controller accepts one connection at a time).
+// Owns the BLE link to one controller: connects on demand, serialises writes and
+// coalesces rapid HomeKit changes. With idleMs > 0 it drops the link when idle so
+// the phone app can still connect (the controller accepts one connection at a
+// time). With idleMs = 0 it keeps the link up and reconnects in the background
+// when it drops, so HomeKit commands do not wait for a slow connect.
 
 const {
   SERVICE_UUID, CHAR_UUIDS, powerFrame, brightnessFrame, modeFrame,
@@ -29,6 +31,30 @@ class Controller {
     this.sent = { on: null, level: null, mode: null }; // last state written to the lights
     this.wanted = { on: null, level: null, mode: null }; // latest state asked for by HomeKit
     this.waiters = [];
+    this.keepConnected = idleMs === 0;
+    this.reconnectTimer = null;
+    this.stopped = false;
+  }
+
+  // Connect up front when keeping the link open.
+  start() {
+    if (this.keepConnected) {
+      this.scheduleReconnect(0);
+    }
+  }
+
+  scheduleReconnect(delayMs) {
+    clearTimeout(this.reconnectTimer);
+    if (this.stopped || !this.keepConnected) {
+      return;
+    }
+    this.reconnectTimer = setTimeout(() => {
+      this.enqueue(() => this.ensureConnected()).catch((err) => {
+        this.log.warn(`background connect failed (${err.message}), retrying in 30 s`);
+        this.scheduleReconnect(30000);
+      });
+    }, delayMs);
+    this.reconnectTimer.unref();
   }
 
   // Ask for a state; resolves once it has been written (or rejects on failure).
@@ -124,8 +150,9 @@ class Controller {
     this.log.debug('connecting');
     this.link = await this.ble.connect(this.devicePath, {
       onDisconnect: () => {
-        this.log.debug('lights disconnected');
+        this.log.info('lights disconnected');
         this.forgetLink();
+        this.scheduleReconnect(2000);
       },
     });
     this.chars = await this.ble.characteristics(this.devicePath, SERVICE_UUID);
@@ -140,13 +167,14 @@ class Controller {
         }
       }
     }
-    this.log.debug('connected to lights');
+    this.log.info('connected to lights');
   }
 
   armIdle() {
     clearTimeout(this.idleTimer);
     if (this.idleMs > 0) {
       this.idleTimer = setTimeout(() => this.enqueue(() => this.drop()), this.idleMs);
+      this.idleTimer.unref();
     }
   }
 
@@ -168,6 +196,8 @@ class Controller {
   }
 
   async shutdown() {
+    this.stopped = true;
+    clearTimeout(this.reconnectTimer);
     clearTimeout(this.debounceTimer);
     await this.drop();
   }
