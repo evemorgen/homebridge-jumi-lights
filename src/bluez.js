@@ -218,6 +218,12 @@ class BluezClient {
     };
   }
 
+  // Best effort: Disconnect also cancels a connect BlueZ still has pending.
+  async cancelConnect(devicePath) {
+    const obj = await this.proxy(devicePath, 5000);
+    await obj.getInterface(IFACE.device).Disconnect();
+  }
+
   // Map of lower-case characteristic UUID -> D-Bus path under the given service.
   async characteristics(devicePath, serviceUuid) {
     const objects = await this.managedObjects();

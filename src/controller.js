@@ -12,7 +12,7 @@ const {
 
 class Controller {
   constructor({
-    ble, match, writeChar, idleMs, debounceMs, log, logNotifications, speed = 2,
+    ble, match, writeChar, idleMs, debounceMs, log, logNotifications, speed = 2, connectTimeoutMs = 90000,
   }) {
     this.ble = ble;
     this.match = match;
@@ -22,6 +22,8 @@ class Controller {
     this.log = log;
     this.logNotifications = logNotifications;
     this.speed = speed;
+    this.connectTimeoutMs = connectTimeoutMs;
+    this.attempt = null;
     this.link = null;
     this.devicePath = null;
     this.chars = null;
@@ -144,22 +146,64 @@ class Controller {
     return run;
   }
 
+  // A BlueZ call that never answers (seen with a lamp that went out of range
+  // mid-connect) would otherwise block this controller's queue for good: no
+  // retries, no log line, HomeKit commands silently pile up. So the whole
+  // connect gets a deadline, and a connect that finishes after it is undone.
   async ensureConnected() {
     if (this.link) {
       return;
     }
+    const attempt = {};
+    this.attempt = attempt;
+    let timer;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error(`connect did not finish within ${this.connectTimeoutMs / 1000} s`);
+        err.code = 'TIMEOUT';
+        reject(err);
+      }, this.connectTimeoutMs);
+    });
+    try {
+      await Promise.race([this.connectOnce(attempt), deadline]);
+    } catch (err) {
+      if (this.attempt === attempt) {
+        this.attempt = null;
+      }
+      if (err.code === 'TIMEOUT') {
+        const path = this.devicePath;
+        this.devicePath = null; // BlueZ may have dropped the device object: scan again next time
+        if (path && this.ble.cancelConnect) {
+          await this.ble.cancelConnect(path).catch(() => {});
+        }
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async connectOnce(attempt) {
     if (!this.devicePath) {
       this.devicePath = await this.ble.discover(this.match);
       this.log.info(`found lights at ${this.devicePath}`);
     }
     this.log.debug('connecting');
-    this.link = await this.ble.connect(this.devicePath, {
+    const link = await this.ble.connect(this.devicePath, {
       onDisconnect: () => {
+        if (this.link !== link) {
+          return;
+        }
         this.log.info('lights disconnected');
         this.forgetLink();
         this.scheduleReconnect(2000);
       },
     });
+    if (this.attempt !== attempt) {
+      await link.disconnect(); // timed out meanwhile: the caller has already given up
+      return;
+    }
+    this.link = link;
     this.chars = await this.ble.characteristics(this.devicePath, SERVICE_UUID);
     if (!this.chars[this.writeChar]) {
       throw new Error(`characteristic ${this.writeChar} not found on the lights`);

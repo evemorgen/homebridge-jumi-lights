@@ -151,3 +151,42 @@ test('shutdown stops background reconnects', async () => {
   await wait(2100);
   assert.strictEqual(ble.connects, 1);
 });
+
+test('a connect that never answers times out, rescans and does not block the queue', async () => {
+  // keep-connected background loop: a hung connect must fail and be retried, not hang forever
+
+  const ble = fakeBle();
+  let hang = true;
+  const realConnect = ble.connect;
+  let late;
+  ble.cancels = 0;
+  ble.cancelConnect = async () => { ble.cancels += 1; };
+  ble.connect = (path, opts) => {
+    if (hang) {
+      hang = false;
+      return new Promise((resolve) => { late = () => resolve({ disconnect: async () => { ble.disconnects += 1; } }); });
+    }
+    return realConnect(path, opts);
+  };
+  const c = make(ble, { connectTimeoutMs: 50 });
+  await c.set({ on: true }); // first connect hangs and times out, the write's one retry gets through
+  assert.strictEqual(ble.cancels, 1);
+  assert.strictEqual(ble.discovers, 2); // rescanned after the timeout
+  assert.deepStrictEqual(ble.writes, ['/c2:e2110201000101']);
+  const current = c.link;
+  late(); // the stuck BlueZ call finally answers: that link is closed, not adopted
+  await wait(10);
+  assert.strictEqual(c.link, current);
+  assert.strictEqual(ble.disconnects, 1);
+});
+
+test('a hung background connect is logged and retried', async () => {
+  const ble = fakeBle();
+  const warns = [];
+  ble.connect = () => new Promise(() => {});
+  const c = make(ble, { idleMs: 0, connectTimeoutMs: 30, log: { ...quiet, warn: (m) => warns.push(m) } });
+  c.start();
+  await wait(100);
+  await c.shutdown();
+  assert.ok(warns.some((m) => m.includes('connect did not finish within 0.03 s')));
+});
