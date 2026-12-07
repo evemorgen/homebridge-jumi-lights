@@ -23,7 +23,7 @@ the Home app as a dimmable light bulb you can use in scenes, automations and Sir
 - Linux Homebridge host with **BlueZ** (`bluetoothd`) and a Bluetooth 4.0+ adapter
   within BLE range of the lights' power supply (the controller sits in it). BLE range
   through walls is short: a few metres is typical.
-- Node.js 20, 22 or 24. No native modules: the plugin talks to BlueZ over D-Bus.
+- Node.js 20, 22, 24 or 26. No native modules: the plugin talks to BlueZ over D-Bus.
 - The phone app must be closed. The controller accepts one connection at a time; the
   plugin disconnects after 30 s idle so the app can still be used.
 
