@@ -8,6 +8,9 @@
   instead of rolling back after a failed first attempt.
 - Fix: a connect that BlueZ never answers times out after 90 s instead of blocking the
   lights forever; the pending connect is cancelled and a late answer is discarded.
+- Fix: when BlueZ removes the device object in the middle of connect attempts (about
+  30 s after a scan, while a weak link keeps failing), the plugin scans again and keeps
+  trying, up to 3 rounds, instead of failing with 'Method "Connect" ... doesn't exist'.
 - Fix: after any failed connect the device is scanned for again, instead of reusing a
   device object BlueZ has already removed ("interface not found in proxy object").
 

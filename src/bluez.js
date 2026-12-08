@@ -23,6 +23,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // transient connect errors are retried a few times.
 const TRANSIENT = /le-connection-abort-by-local|le-connection-abort-by-remote|Software caused connection abort|InProgress|br-connection-canceled|Operation already in progress|org\.bluez\.Error\.Failed/;
 
+const GONE = /doesn't exist|UnknownObject|interface not found in proxy object|Does Not Exist/i;
+
 async function retry(fn, { attempts = 4, delayMs = 750, maxDelayMs = 2000, isTransient = (err) => TRANSIENT.test(`${err.type || ''} ${err.message || ''}`), onRetry } = {}) {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -188,11 +190,20 @@ class BluezClient {
     const obj = await this.proxy(devicePath);
     const device = obj.getInterface(IFACE.device);
     const props = obj.getInterface(IFACE.props);
-    await retry(() => device.Connect(), {
-      attempts,
-      delayMs: 500,
-      onRetry: (err, attempt) => this.log.debug(`connect attempt ${attempt} failed (${err.message}), retrying`),
-    });
+    try {
+      await retry(() => device.Connect(), {
+        attempts,
+        delayMs: 500,
+        onRetry: (err, attempt) => this.log.debug(`connect attempt ${attempt} failed (${err.message}), retrying`),
+      });
+    } catch (err) {
+      // BlueZ removes an unconnected device about 30 s after discovery stops
+      // (TemporaryTimeout), which a run of failed attempts on a weak link can outlast.
+      if (GONE.test(`${err.type || ''} ${err.message || ''}`)) {
+        err.code = 'GONE';
+      }
+      throw err;
+    }
     const deadline = Date.now() + timeoutMs;
     while (!(await props.Get(IFACE.device, 'ServicesResolved')).value) {
       if (Date.now() > deadline) {
@@ -268,4 +279,4 @@ class BluezClient {
   }
 }
 
-module.exports = { BluezClient, retry };
+module.exports = { BluezClient, retry, GONE };

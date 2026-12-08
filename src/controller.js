@@ -229,16 +229,29 @@ class Controller {
       this.log.info(`found lights at ${this.devicePath}`);
     }
     this.log.debug('connecting');
-    const link = await this.ble.connect(this.devicePath, {
-      onDisconnect: () => {
-        if (this.link !== link) {
-          return;
+    const onDisconnect = () => {
+      if (this.link !== link) {
+        return;
+      }
+      this.log.info('lights disconnected');
+      this.forgetLink();
+      this.scheduleReconnect(2000);
+    };
+    let link;
+    for (let round = 1; ; round += 1) {
+      try {
+        link = await this.ble.connect(this.devicePath, { onDisconnect });
+        break;
+      } catch (err) {
+        // BlueZ dropped the device object while we were still trying: scan
+        // again (which brings it back) and carry on, within the overall deadline.
+        if (err.code !== 'GONE' || round >= 3 || this.attempt !== attempt) {
+          throw err;
         }
-        this.log.info('lights disconnected');
-        this.forgetLink();
-        this.scheduleReconnect(2000);
-      },
-    });
+        this.log.info('device vanished from BlueZ during connect, scanning again');
+        this.devicePath = await this.ble.discover(this.match);
+      }
+    }
     if (this.attempt !== attempt) {
       await link.disconnect(); // timed out meanwhile: the caller has already given up
       return;

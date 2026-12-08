@@ -48,3 +48,11 @@ test('a missing D-Bus socket is reported as an error, not an uncaught exception'
   assert.deepStrictEqual(uncaught, []);
   assert.ok(errors.some((m) => m.includes('D-Bus connection to BlueZ failed')));
 });
+
+test('the vanished-device pattern matches what BlueZ and dbus-next report', () => {
+  const { GONE } = require('../src/bluez');
+  assert.ok(GONE.test('Method "Connect" with signature "" on interface "org.bluez.Device1" doesn\'t exist'));
+  assert.ok(GONE.test('interface not found in proxy object: org.bluez.Device1'));
+  assert.ok(GONE.test('org.freedesktop.DBus.Error.UnknownObject'));
+  assert.ok(!GONE.test('le-connection-abort-by-local'));
+});

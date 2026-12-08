@@ -259,3 +259,31 @@ test('a pending state is delivered as soon as the background reconnect succeeds'
   assert.deepStrictEqual(ble.writes, ['/c2:e2110201000101']);
   await c.shutdown();
 });
+
+test('a device BlueZ removes during connect attempts is rediscovered and connected', async () => {
+  const ble = fakeBle();
+  const realConnect = ble.connect;
+  let gone = 1;
+  ble.connect = (path, opts) => {
+    if (gone > 0) {
+      gone -= 1;
+      const err = new Error('Method "Connect" with signature "" on interface "org.bluez.Device1" doesn\'t exist');
+      err.code = 'GONE';
+      return Promise.reject(err);
+    }
+    return realConnect(path, opts);
+  };
+  const c = make(ble);
+  await c.set({ on: true });
+  assert.strictEqual(ble.discovers, 2);
+  assert.strictEqual(ble.connects, 1);
+  assert.deepStrictEqual(ble.writes, ['/c2:e2110201000101']);
+});
+
+test('a device that keeps vanishing gives up after three rounds', async () => {
+  const ble = fakeBle();
+  ble.connect = () => Promise.reject(Object.assign(new Error('UnknownObject'), { code: 'GONE' }));
+  const c = make(ble, { retryMinMs: 60000 });
+  await assert.rejects(c.set({ on: true }), /UnknownObject/);
+  await c.shutdown();
+});
