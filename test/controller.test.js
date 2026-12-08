@@ -190,3 +190,23 @@ test('a hung background connect is logged and retried', async () => {
   await c.shutdown();
   assert.ok(warns.some((m) => m.includes('connect did not finish within 0.03 s')));
 });
+
+test('a device object BlueZ dropped is found again by a fresh scan', async () => {
+  const ble = fakeBle();
+  const realConnect = ble.connect;
+  let gone = true;
+  ble.connect = (path, opts) => {
+    if (gone) {
+      gone = false;
+      return Promise.reject(new Error('interface not found in proxy object: org.bluez.Device1'));
+    }
+    return realConnect(path, opts);
+  };
+  const c = make(ble, { idleMs: 0 });
+  c.reconnectBackoffMs = 20;
+  c.start();
+  await wait(100);
+  await c.shutdown();
+  assert.strictEqual(ble.discovers, 2); // rescanned instead of reusing the stale path
+  assert.strictEqual(ble.connects, 1);
+});

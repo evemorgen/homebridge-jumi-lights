@@ -170,12 +170,13 @@ class Controller {
       if (this.attempt === attempt) {
         this.attempt = null;
       }
-      if (err.code === 'TIMEOUT') {
-        const path = this.devicePath;
-        this.devicePath = null; // BlueZ may have dropped the device object: scan again next time
-        if (path && this.ble.cancelConnect) {
-          await this.ble.cancelConnect(path).catch(() => {});
-        }
+      // Any failure forgets the device path. BlueZ drops the object of a device
+      // that is neither connected nor recently seen, and reusing the old path
+      // then fails forever with "interface not found in proxy object".
+      const path = this.devicePath;
+      this.devicePath = null;
+      if (err.code === 'TIMEOUT' && path && this.ble.cancelConnect) {
+        await this.ble.cancelConnect(path).catch(() => {});
       }
       throw err;
     } finally {
