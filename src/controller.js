@@ -13,6 +13,7 @@ const {
 class Controller {
   constructor({
     ble, match, writeChar, idleMs, debounceMs, log, logNotifications, speed = 2, connectTimeoutMs = 90000,
+    retryMinMs = 5000, retryMaxMs = 120000,
   }) {
     this.ble = ble;
     this.match = match;
@@ -33,6 +34,14 @@ class Controller {
     this.sent = { on: null, level: null, mode: null }; // last state written to the lights
     this.wanted = { on: null, level: null, mode: null }; // latest state asked for by HomeKit
     this.waiters = [];
+    // Delivery retries: a state HomeKit asked for is retried until it is written,
+    // always as the latest wanted state (older ones are never replayed).
+    this.undelivered = false;
+    this.generation = 0;
+    this.retryTimer = null;
+    this.retryMinMs = retryMinMs;
+    this.retryMaxMs = retryMaxMs;
+    this.retryBackoffMs = retryMinMs;
     this.keepConnected = idleMs === 0;
     this.reconnectTimer = null;
     this.reconnectBackoffMs = 30000;
@@ -54,6 +63,10 @@ class Controller {
     this.reconnectTimer = setTimeout(() => {
       this.enqueue(() => this.ensureConnected()).then(() => {
         this.reconnectBackoffMs = 30000;
+        if (this.undelivered) {
+          clearTimeout(this.retryTimer);
+          this.flush(); // link is back: deliver what is still pending now
+        }
       }, (err) => {
         const wait = this.reconnectBackoffMs;
         this.reconnectBackoffMs = Math.min(wait * 2, 300000);
@@ -64,9 +77,14 @@ class Controller {
     this.reconnectTimer.unref();
   }
 
-  // Ask for a state; resolves once it has been written (or rejects on failure).
+  // Ask for a state; resolves once it has been written, rejects if the first
+  // attempt fails. Either way it keeps being retried until it is written.
   set(partial) {
     Object.assign(this.wanted, partial);
+    this.undelivered = true;
+    this.generation += 1;
+    clearTimeout(this.retryTimer);
+    this.retryBackoffMs = this.retryMinMs;
     clearTimeout(this.debounceTimer);
     const done = new Promise((resolve, reject) => this.waiters.push({ resolve, reject }));
     this.debounceTimer = setTimeout(() => this.flush(), this.debounceMs);
@@ -76,10 +94,31 @@ class Controller {
   flush() {
     const waiters = this.waiters.splice(0);
     const wanted = { ...this.wanted };
-    this.enqueue(() => this.apply(wanted)).then(
-      () => waiters.forEach((w) => w.resolve()),
-      (err) => waiters.forEach((w) => w.reject(err)),
-    );
+    const generation = this.generation;
+    this.enqueue(() => this.apply(wanted)).then(() => {
+      if (this.generation === generation) {
+        this.undelivered = false;
+        this.retryBackoffMs = this.retryMinMs;
+      }
+      waiters.forEach((w) => w.resolve());
+    }, (err) => {
+      waiters.forEach((w) => w.reject(err));
+      if (this.generation === generation) {
+        this.scheduleRetry(err); // a newer set() has its own flush coming
+      }
+    });
+  }
+
+  scheduleRetry(err) {
+    clearTimeout(this.retryTimer);
+    if (this.stopped || !this.undelivered) {
+      return;
+    }
+    const wait = this.retryBackoffMs;
+    this.retryBackoffMs = Math.min(wait * 2, this.retryMaxMs);
+    this.log.warn(`not delivered (${err.message}), retrying in ${wait / 1000} s`);
+    this.retryTimer = setTimeout(() => this.flush(), wait);
+    this.retryTimer.unref();
   }
 
   framesFor(wanted) {
@@ -247,6 +286,7 @@ class Controller {
 
   async shutdown() {
     this.stopped = true;
+    clearTimeout(this.retryTimer);
     clearTimeout(this.reconnectTimer);
     clearTimeout(this.debounceTimer);
     await this.drop();

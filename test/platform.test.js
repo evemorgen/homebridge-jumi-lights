@@ -90,13 +90,12 @@ test('on and brightness reach the lights', async () => {
   await platform.shutdown();
 });
 
-test('a failed write rolls the Home tile back', async () => {
+test('a failed write keeps the Home tile on what was asked for', async () => {
   const ble = fakeBle({ notFound: true });
   const { platform, bulb } = boot({ name: 'Tree' }, ble);
   await bulb.getCharacteristic(Characteristic.On).handleSetRequest(true);
-  assert.strictEqual(bulb.getCharacteristic(Characteristic.On).value, true);
   await wait(450);
-  assert.strictEqual(bulb.getCharacteristic(Characteristic.On).value, false);
+  assert.strictEqual(bulb.getCharacteristic(Characteristic.On).value, true);
   await platform.shutdown();
 });
 

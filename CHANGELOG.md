@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Commands that do not reach the lights are retried until they do (backoff 5 s up to
+  2 min, and at once when the background reconnect gets the link back). Only the latest
+  wanted state is sent, never older ones. The Home tile keeps showing what was asked for
+  instead of rolling back after a failed first attempt.
+- Fix: a connect that BlueZ never answers times out after 90 s instead of blocking the
+  lights forever; the pending connect is cancelled and a late answer is discarded.
+- Fix: after any failed connect the device is scanned for again, instead of reusing a
+  device object BlueZ has already removed ("interface not found in proxy object").
+
 ## 1.0.1
 
 - Fix: a missing or broken D-Bus connection (no BlueZ, or the host bus not mounted into

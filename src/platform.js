@@ -129,12 +129,12 @@ class JumiPlatform {
 
     // HomeKit marks an accessory "No Response" if a set takes more than a few
     // seconds, and finding plus connecting to the lights can take longer. So
-    // answer HomeKit at once, write in the background, and roll the tiles back
-    // if the write fails.
-    const send = (partial, rollback) => {
+    // answer HomeKit at once and write in the background. The controller keeps
+    // retrying the latest state until it lands, so the tile keeps showing what
+    // was asked for instead of rolling back.
+    const send = (partial) => {
       controller.set(partial).catch((err) => {
-        log.error(`lights not updated: ${err.message}`);
-        rollback();
+        log.warn(`lights not updated yet (${err.message}), will keep retrying`);
       });
     };
     const persisted = [accessory];
@@ -143,14 +143,9 @@ class JumiPlatform {
     bulb.getCharacteristic(On)
       .onGet(() => state.on)
       .onSet((value) => {
-        const before = state.on;
         state.on = Boolean(value);
         persist();
-        send({ on: state.on, level: state.level, mode: state.mode ?? null }, () => {
-          state.on = before;
-          bulb.updateCharacteristic(On, before);
-          persist();
-        });
+        send({ on: state.on, level: state.level, mode: state.mode ?? null });
       });
 
     bulb.getCharacteristic(Brightness)
@@ -163,15 +158,10 @@ class JumiPlatform {
           bulb.setCharacteristic(On, false);
           return;
         }
-        const before = { level: state.level, percent: state.percent };
         state.level = level;
         state.percent = percent;
         persist();
-        send({ level }, () => {
-          Object.assign(state, before);
-          bulb.updateCharacteristic(Brightness, before.percent);
-          persist();
-        });
+        send({ level });
       });
 
     // Mode switches used to live on this accessory; they now have their own.
@@ -238,18 +228,12 @@ class JumiPlatform {
             setImmediate(refresh);
             return;
           }
-          const before = { on: state.on, mode: state.mode };
           state.on = true;
           state.mode = mode;
           persist();
           setImmediate(refresh);
           bulb.updateCharacteristic(Characteristic.On, true);
-          send({ on: true, mode, level: state.level }, () => {
-            Object.assign(state, before);
-            bulb.updateCharacteristic(Characteristic.On, before.on);
-            refresh();
-            persist();
-          });
+          send({ on: true, mode, level: state.level });
         });
     }
     bulb.getCharacteristic(Characteristic.On).on('change', () => setImmediate(refresh));

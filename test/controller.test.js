@@ -210,3 +210,52 @@ test('a device object BlueZ dropped is found again by a fresh scan', async () =>
   assert.strictEqual(ble.discovers, 2); // rescanned instead of reusing the stale path
   assert.strictEqual(ble.connects, 1);
 });
+
+test('an undelivered state is retried until it lands, and only the latest one is sent', async () => {
+  const ble = fakeBle();
+  ble.notFound = true;
+  const c = make(ble, { retryMinMs: 30, retryMaxMs: 30 });
+  await assert.rejects(c.set({ on: true, level: 10 }));
+  c.set({ level: 20 }).catch(() => {});
+  c.set({ level: 30 }).catch(() => {});
+  await wait(80);
+  assert.deepStrictEqual(ble.writes, []);
+  ble.notFound = false;
+  await wait(80);
+  // on + the latest brightness only; 10 and 20 are never replayed
+  const { brightnessFrame } = require('../src/protocol');
+  assert.deepStrictEqual(ble.writes, ['/c2:e2110201000101', `/c2:${brightnessFrame(30).toString('hex')}`]);
+  assert.strictEqual(c.undelivered, false);
+  const n = ble.writes.length;
+  await wait(100);
+  assert.strictEqual(ble.writes.length, n); // delivered: retries stop
+  await c.shutdown();
+});
+
+test('a delivered state is not retried and a reconnect does not resend it', async () => {
+  const ble = fakeBle();
+  const c = make(ble, { idleMs: 0, retryMinMs: 20 });
+  c.start();
+  await wait(20);
+  await c.set({ on: true });
+  ble.onDisconnect();
+  await wait(2100);
+  assert.strictEqual(ble.connects, 2);
+  assert.deepStrictEqual(ble.writes, ['/c2:e2110201000101']);
+  await c.shutdown();
+});
+
+test('a pending state is delivered as soon as the background reconnect succeeds', async () => {
+  const ble = fakeBle();
+  const c = make(ble, { idleMs: 0, retryMinMs: 60000 });
+  ble.notFound = true;
+  c.start();
+  await wait(20);
+  await assert.rejects(c.set({ on: true }));
+  ble.notFound = false;
+  c.reconnectBackoffMs = 0;
+  c.scheduleReconnect(10);
+  await wait(60);
+  assert.deepStrictEqual(ble.writes, ['/c2:e2110201000101']);
+  await c.shutdown();
+});
