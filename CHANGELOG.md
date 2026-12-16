@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Settings: the schema has a top-level `name` field and lists required fields in
+  `required` arrays instead of `required: true` per field (Homebridge verification check).
 - Commands that do not reach the lights are retried until they do (backoff 5 s up to
   2 min, and at once when the background reconnect gets the link back). Only the latest
   wanted state is sent, never older ones. The Home tile keeps showing what was asked for

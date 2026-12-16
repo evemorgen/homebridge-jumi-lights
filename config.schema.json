@@ -5,6 +5,12 @@
   "schema": {
     "type": "object",
     "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "JUMI Lights",
+        "description": "Shown in the Homebridge log."
+      },
       "adapter": {
         "title": "Bluetooth adapter",
         "type": "string",
@@ -26,8 +32,7 @@
             "name": {
               "title": "Name",
               "type": "string",
-              "default": "Christmas Lights",
-              "required": true
+              "default": "Christmas Lights"
             },
             "id": {
               "title": "Accessory ID",
@@ -121,9 +126,15 @@
               "maximum": 3,
               "description": "How the Home slider maps to the controller's 127 levels: level = 127 x (percent/100)^gamma. 2.2 looks even to the eye; 1 is a straight line. Raise it if the top of the slider changes too little, lower it if the bottom is too dark."
             }
-          }
+          },
+          "required": [
+            "name"
+          ]
         }
       }
-    }
+    },
+    "required": [
+      "name"
+    ]
   }
 }
