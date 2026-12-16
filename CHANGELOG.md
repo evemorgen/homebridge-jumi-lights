@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
 
 - Settings: the schema has a top-level `name` field and lists required fields in
   `required` arrays instead of `required: true` per field (Homebridge verification check).
