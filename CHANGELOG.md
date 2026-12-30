@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `adapter` also accepts the adapter's MAC address, which stays the same when a USB
+  adapter resets or the host reboots and its `hciN` name changes.
+
 ## 1.0.2
 
 - Settings: the schema has a top-level `name` field and lists required fields in

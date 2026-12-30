@@ -15,7 +15,7 @@
         "title": "Bluetooth adapter",
         "type": "string",
         "placeholder": "hci0",
-        "description": "BlueZ adapter to use. Empty: the first one."
+        "description": "BlueZ adapter to use: its MAC address (recommended for USB adapters, whose hciN can change after a reset or reboot) or its name, e.g. hci1. Empty: the first one."
       },
       "dbusAddress": {
         "title": "D-Bus address",

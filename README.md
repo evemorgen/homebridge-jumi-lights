@@ -89,7 +89,7 @@ Through the Homebridge UI, or in `config.json`:
 | `devices[].modes` | none | Names for modes 1-8, in order. Each named mode becomes a switch; leave a mode out by stopping the list early |
 | `devices[].brightnessGamma` | `2.2` | Slider curve: level = 127 x (percent/100)^gamma. 1 is linear; raise it if the top of the slider changes too little, lower it if low settings are too dark |
 | `devices[].speed` | `2` | Effect speed 1-3 ("Effect speed" in the plugin settings), sent with every effect change; a new value applies from the next effect you pick |
-| `adapter` | first adapter | BlueZ adapter, e.g. `hci1` |
+| `adapter` | first adapter | BlueZ adapter: its MAC address (see `bluetoothctl list`) or name, e.g. `hci1`. Prefer the MAC for USB adapters: `hciN` can change after a reset or reboot |
 | `dbusAddress` | `/run/host-dbus/...` if mounted, else system bus | D-Bus address of BlueZ |
 
 ### Effects

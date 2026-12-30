@@ -49,6 +49,24 @@ test('a missing D-Bus socket is reported as an error, not an uncaught exception'
   assert.ok(errors.some((m) => m.includes('D-Bus connection to BlueZ failed')));
 });
 
+test('the adapter is found by name or MAC, and a MAC survives hciN renumbering', async () => {
+  const { BluezClient } = require('../src/bluez');
+  const pick = (adapter, usbName) => {
+    const c = new BluezClient({ adapter, log: {} });
+    c.managedObjects = async () => ({
+      '/org/bluez': {},
+      '/org/bluez/hci0': { 'org.bluez.Adapter1': { Address: '00:00:00:00:00:01' } },
+      [`/org/bluez/${usbName}`]: { 'org.bluez.Adapter1': { Address: '00:00:00:00:00:AB' } },
+    });
+    return c.adapterPath();
+  };
+  assert.strictEqual(await pick(undefined, 'hci1'), '/org/bluez/hci0');
+  assert.strictEqual(await pick('hci1', 'hci1'), '/org/bluez/hci1');
+  assert.strictEqual(await pick('00:00:00:00:00:ab', 'hci1'), '/org/bluez/hci1');
+  assert.strictEqual(await pick('00:00:00:00:00:ab', 'hci2'), '/org/bluez/hci2');
+  await assert.rejects(pick('hci1', 'hci2'), /no Bluetooth adapter hci1 found/);
+});
+
 test('the vanished-device pattern matches what BlueZ and dbus-next report', () => {
   const { GONE } = require('../src/bluez');
   assert.ok(GONE.test('Method "Connect" with signature "" on interface "org.bluez.Device1" doesn\'t exist'));

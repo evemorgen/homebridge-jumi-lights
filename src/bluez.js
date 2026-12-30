@@ -121,11 +121,13 @@ class BluezClient {
   async adapterPath() {
     const objects = await this.managedObjects();
     const paths = Object.keys(objects).filter((p) => objects[p][IFACE.adapter]);
+    // hciN can change when a USB adapter resets or the host reboots; its MAC does not.
+    const wanted = (this.adapterName || '').toUpperCase();
     const path = this.adapterName
-      ? paths.find((p) => p.endsWith(`/${this.adapterName}`))
+      ? paths.find((p) => p.endsWith(`/${this.adapterName}`) || (objects[p][IFACE.adapter].Address || '').toUpperCase() === wanted)
       : paths[0];
     if (!path) {
-      throw new Error(`no Bluetooth adapter${this.adapterName ? ` named ${this.adapterName}` : ''} found in BlueZ`);
+      throw new Error(`no Bluetooth adapter${this.adapterName ? ` ${this.adapterName}` : ''} found in BlueZ`);
     }
     return path;
   }
